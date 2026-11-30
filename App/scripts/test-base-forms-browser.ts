@@ -567,6 +567,13 @@ try {
     await page.locator(`#public-form-question-${ids.website}`).getByText("Enter a complete URL.").count(),
     1,
   );
+  // This attempt also moves focus back to the first invalid answer on the next
+  // animation frame. Wait for it before typing: a late frame would pull focus
+  // out of the field being filled, and its text would land in Full name.
+  await page.waitForFunction(
+    (id) => document.activeElement?.id === id,
+    `form-question-control-${ids.name}`,
+  );
   checks++;
 
   await fillRequired(page, "first");
