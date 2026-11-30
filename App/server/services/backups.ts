@@ -174,6 +174,93 @@ export function watchForStall(
 }
 
 /**
+ * The room a backup always leaves free on the disk it writes to. The database
+ * lives on the same disk and keeps writing while the backup runs, and an
+ * estimate made before the run can be wrong: the data grows, and other things
+ * on the host write too. A backup that filled the disk took the database's room
+ * along with its own, so it stops at this much instead, whatever started it.
+ */
+const MIN_FREE_BYTES = 2 * 1024 ** 3;
+let minFreeBytes = MIN_FREE_BYTES;
+/** Often enough that a database copied at disk speed can't run far past that room between looks. */
+const FREE_SPACE_CHECK_MS = 1_000;
+let freeSpaceCheckMs = FREE_SPACE_CHECK_MS;
+let readFreeBytes: (dir: string) => Promise<number | null> = localFreeBytes;
+
+/**
+ * Let a test choose the room a backup leaves free, how often it looks, and what
+ * it reads the free space from; null restores each.
+ */
+export function setFreeSpaceForTests(
+  options: {
+    minFreeBytes?: number | null;
+    checkMs?: number | null;
+    read?: ((dir: string) => Promise<number | null>) | null;
+  } = {},
+): void {
+  minFreeBytes = options.minFreeBytes ?? MIN_FREE_BYTES;
+  freeSpaceCheckMs = options.checkMs ?? FREE_SPACE_CHECK_MS;
+  readFreeBytes = options.read ?? localFreeBytes;
+}
+
+function lowSpaceMessage(free: number): string {
+  return (
+    `This server is down to ${formatBytes(free)} free, and a backup stops rather than leave less ` +
+    `than ${formatBytes(minFreeBytes)} for the database, so this one was stopped. ` +
+    "Free some space, or keep fewer backups here under Advanced."
+  );
+}
+
+/** Watches the free space on the disk a backup writes to, so it stops before the disk is full. */
+type SpaceGuard = {
+  /** Why the backup has to stop, once the disk is down to the room it leaves; null until then. */
+  readonly stopped: Error | null;
+  /** Call `listener` when the backup has to stop: at once if it already has. */
+  onStop(listener: (reason: Error) => void): void;
+  /** Look now rather than at the next interval. */
+  check(): Promise<void>;
+  /** Stop looking. */
+  release(): void;
+};
+
+/**
+ * Look at the free space on `dir`'s disk every second for as long as a backup
+ * writes there. A disk that won't say how much is free (some FUSE mounts) is
+ * never the reason a backup stops.
+ */
+function guardFreeSpace(dir: string): SpaceGuard {
+  let stopped: Error | null = null;
+  let released = false;
+  const listeners = new Set<(reason: Error) => void>();
+  const check = async () => {
+    if (stopped || released) return;
+    const free = await readFreeBytes(dir);
+    if (free === null || free >= minFreeBytes || stopped || released) return;
+    stopped = new Error(lowSpaceMessage(free));
+    clearInterval(timer);
+    for (const listener of listeners) listener(stopped);
+    listeners.clear();
+  };
+  const timer = setInterval(() => void check(), freeSpaceCheckMs);
+  timer.unref?.();
+  return {
+    get stopped() {
+      return stopped;
+    },
+    onStop(listener) {
+      if (stopped) listener(stopped);
+      else if (!released) listeners.add(listener);
+    },
+    check,
+    release() {
+      released = true;
+      clearInterval(timer);
+      listeners.clear();
+    },
+  };
+}
+
+/**
  * Hourly rather than daily so a window that lapses at 14:05 isn't enforced at
  * 03:00 the next morning. The prune is a cheap no-op when nothing is past the
  * cutoff.
@@ -188,6 +275,15 @@ const RETENTION_TASK_NAME = "backup-retention";
 
 export const MIN_RETENTION_DAYS = 1;
 export const MAX_RETENTION_DAYS = 3650;
+
+/**
+ * An archive this close to the end of its window counts as past it. The
+ * backup that replaces one taken N days ago starts at the same time of day,
+ * a few milliseconds either side of the moment it turns N days old, so whether
+ * it went first was a coin toss: lost, the disk still held it while the new
+ * backup checked for room, and that backup failed.
+ */
+const RETENTION_SLACK_MS = 5 * 60_000;
 
 let scheduledTask: ScheduledTask | null = null;
 let retentionTask: ScheduledTask | null = null;
@@ -596,7 +692,7 @@ async function pruneOldBackupsInner(): Promise<number> {
   if (!sched.retentionEnabled) return 0;
 
   const days = clamp(sched.retentionDays, MIN_RETENTION_DAYS, MAX_RETENTION_DAYS);
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000 + RETENTION_SLACK_MS;
 
   const repo = AppDataSource.getRepository(Backup);
   const rows = await repo.find({ order: { createdAt: "DESC" } });
@@ -869,17 +965,26 @@ async function runBackupInner(
   const outPath = backupFilePath(filename);
   const stagingDbPath = path.join(backupDir(), `${STAGING_PREFIX}${row.id}.sqlite`);
   activeStagingPaths.add(stagingDbPath);
+  let space: SpaceGuard | null = null;
 
   try {
+    // Backups past the retention window go first, before this one is measured
+    // against the room left: they would be deleted within the hour anyway, and
+    // the hourly prune lands in the same minute as a backup due on the hour,
+    // so it used to free the room a few seconds after the backup had looked
+    // for it and given up. Best-effort, like every prune.
+    await pruneQuietly("before backup");
     if (kind === "scheduled") await assertRoomForScheduledBackup();
-    const snapshot = await snapshotSqlite(stagingDbPath);
-    await writeZip(outPath, snapshot);
+    space = guardFreeSpace(backupDir());
+    await space.check();
+    if (space.stopped) throw space.stopped;
+    const snapshot = await snapshotSqlite(stagingDbPath, space);
+    await writeZip(outPath, snapshot, space);
+    space.release();
     // The archive is written and renamed into place, and nothing below reads
-    // the snapshot again — so release it here rather than leaving it to the
-    // `finally`. Off-box delivery can stream a 20 GB archive for hours, and
-    // holding a database-sized snapshot across that doubles peak disk usage
-    // for the whole of it and widens the window in which a SIGKILL strands it.
-    // The `finally` still runs and is idempotent; this only makes it earlier.
+    // the snapshot again — writeZip let go of its file as soon as it had it
+    // open — so the `finally` has nothing left to do here. It still runs and
+    // is idempotent; this only makes it earlier.
     removeStagingArtifact(stagingDbPath);
     activeStagingPaths.delete(stagingDbPath);
     const size = fs.existsSync(outPath) ? fs.statSync(outPath).size : 0;
@@ -916,12 +1021,7 @@ async function runBackupInner(
     // unlink. Note restoreFromBackup() takes a safety snapshot through here
     // while restoreInProgress is set; pruneOldBackups() bails in that case,
     // which is what stops it deleting the archive being restored.
-    try {
-      await pruneOldBackups();
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error("[backups] retention after backup failed:", err);
-    }
+    await pruneQuietly("after backup");
   } catch (err) {
     row.status = "failed";
     row.errorMessage = (err as Error).message ?? String(err);
@@ -938,6 +1038,7 @@ async function runBackupInner(
     }
     throw err;
   } finally {
+    space?.release();
     // Sidecars as well as the snapshot: writing it leaves a rollback
     // journal beside its destination, and unlinking only the `.sqlite` left
     // one behind on every run.
@@ -948,13 +1049,22 @@ async function runBackupInner(
   return row;
 }
 
+/** {@link pruneOldBackups}, logged rather than thrown: retention is never why a backup fails. */
+async function pruneQuietly(when: string): Promise<void> {
+  try {
+    await pruneOldBackups();
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(`[backups] retention ${when} failed:`, err);
+  }
+}
+
 /**
  * Refuse an automatic backup that can't fit, before it starts. One that ran out
  * of room used to write for two hours and then fail, having filled the disk the
- * database writes to in the meantime. A run needs room for a copy of the
- * database and for its archive; the last archive stands in for the new one, so
- * this only catches what clearly won't fit, and a backup can still run out of
- * room part-way while the data grows.
+ * database writes to in the meantime. The last archive stands in for the new
+ * one (see {@link peakBackupBytes}), so this only catches what clearly won't
+ * fit; the room every backup leaves free stops one that runs out part-way.
  *
  * Only automatic backups ask. That last size goes stale after a clean-up, and
  * an estimate must never stand between a person and a backup, or a restore and
@@ -962,19 +1072,58 @@ async function runBackupInner(
  * writes corrects the estimate.
  */
 async function assertRoomForScheduledBackup(): Promise<void> {
-  const free = await localFreeBytes(backupDir());
+  const free = await readFreeBytes(backupDir());
   if (free === null) return;
   const last = await AppDataSource.getRepository(Backup).findOne({
     where: { status: "completed", kind: In(["scheduled", "manual"]) },
     order: { createdAt: "DESC" },
   });
-  const needed = liveDatabaseBytes() + (last?.sizeBytes ?? 0);
+  const needed = peakBackupBytes(liveDatabaseBytes(), last?.sizeBytes ?? 0) + minFreeBytes;
   if (free >= needed) return;
+  const kept = await backupsKeptHere();
   throw new Error(
     `This server has ${formatBytes(free)} free, but this backup needs about ${formatBytes(needed)}, ` +
       "going by the size of the database and of the last backup. " +
-      "Free some space, or keep fewer backups here under Advanced. Back up now tries regardless.",
+      (kept.count === 1
+        ? `The one backup kept here takes ${formatBytes(kept.bytes)}, and stays until a newer one is complete. Free some space on this server.`
+        : `${kept.count > 1 ? `The ${kept.count} backups kept here take ${formatBytes(kept.bytes)}. ` : ""}Free some space, or keep fewer backups here under Advanced.`) +
+      " Back up now tries regardless.",
   );
+}
+
+/**
+ * The most disk a backup takes at once, in bytes, from the size of the live
+ * database and of the last archive, which stands in for the new one.
+ *
+ * The database is snapshotted to a file of its own, page for page, and is the
+ * first thing compressed into the archive; the snapshot's file goes as soon as
+ * it is in. So the snapshot never sits beside the whole archive, only beside
+ * its own compressed copy — bounded by the database, and by the archive it is
+ * part of — and the peak is that or the finished archive, whichever is larger.
+ * Counting both whole asked one install, with a 28 GB database and 64 GB
+ * archives, for 92 GB of room, more than it had, so every automatic backup
+ * failed for a week.
+ */
+export function peakBackupBytes(databaseBytes: number, lastArchiveBytes: number): number {
+  const database = Math.max(0, databaseBytes);
+  const archive = Math.max(0, lastArchiveBytes);
+  return Math.max(database + Math.min(database, archive), archive);
+}
+
+/** How many finished backups are on this server's disk, and the bytes they take. */
+async function backupsKeptHere(): Promise<{ count: number; bytes: number }> {
+  const rows = await AppDataSource.getRepository(Backup).findBy({ status: "completed" });
+  let count = 0;
+  let bytes = 0;
+  for (const row of rows) {
+    try {
+      bytes += (await fs.promises.stat(backupFilePath(row.filename))).size;
+      count += 1;
+    } catch {
+      // Gone from this server: it takes no room here.
+    }
+  }
+  return { count, bytes };
 }
 
 /** The size of the SQLite file a snapshot copies page for page; 0 when there is none. */
@@ -1038,14 +1187,16 @@ function snapshotBusyMessage(): string {
  * of no pages and deletes the file, so a backup started at that moment used to
  * ship without its database and still record itself as completed. A refusal
  * is retried, a copy that stops moving is abandoned, and either way the run
- * fails rather than writing an archive that cannot be restored.
+ * fails rather than writing an archive that cannot be restored. So does one
+ * that has brought the disk down to the room `space` leaves free.
  */
-async function snapshotSqlite(dest: string): Promise<string | null> {
+async function snapshotSqlite(dest: string, space: SpaceGuard): Promise<string | null> {
   if (config.db.driver !== "sqlite") return null;
   const handle = (AppDataSource.driver as unknown as { databaseConnection: SqliteBackupHandle })
     .databaseConnection;
   const giveUpAt = Date.now() + snapshotBusyLimitMs;
   for (;;) {
+    if (space.stopped) throw space.stopped;
     // Clear the destination *and* its sidecars: a journal stranded beside a
     // fresh snapshot would be replayed into it the next time the file is opened.
     removeStagingArtifact(dest);
@@ -1055,6 +1206,7 @@ async function snapshotSqlite(dest: string): Promise<string | null> {
       // Called after every step. A step SQLite refuses copies nothing, so the
       // count standing still is a write holding the connection.
       progress: ({ remainingPages }) => {
+        if (space.stopped) throw space.stopped;
         if (remainingPages !== remaining) {
           remaining = remainingPages;
           movedAt = Date.now();
@@ -1100,8 +1252,21 @@ function assertCompleteSnapshot(dest: string, pages: number, handle: SqliteBacku
  * A snapshot that was asked for must land in the archive. Files that vanish
  * mid-walk are skipped on purpose, but an archive missing `app.sqlite` looks
  * complete and restores to an empty install, so it fails the run instead.
+ *
+ * The snapshot is the archive's first entry, and its file is deleted as soon as
+ * it is open: what is already open stays readable, and its room comes back the
+ * moment it has been compressed. So the snapshot, the size of the whole
+ * database, sits only beside its own compressed copy rather than beside the
+ * whole archive until the end, and a process killed part-way can't strand it.
+ *
+ * Writing stops, failing the run, when the disk is down to the room `space`
+ * leaves free.
  */
-function writeZip(outPath: string, sqliteSnapshot: string | null): Promise<void> {
+function writeZip(
+  outPath: string,
+  sqliteSnapshot: string | null,
+  space: SpaceGuard,
+): Promise<void> {
   if (sqliteSnapshot && !fs.existsSync(sqliteSnapshot)) {
     return Promise.reject(new Error(MISSING_SNAPSHOT_MESSAGE));
   }
@@ -1113,10 +1278,10 @@ function writeZip(outPath: string, sqliteSnapshot: string | null): Promise<void>
     const files = openFilesAhead(archive);
     const walked = { entries: 0 };
 
-    let failed = false;
+    let settled = false;
     const fail = (err: Error) => {
-      if (failed) return;
-      failed = true;
+      if (settled) return;
+      settled = true;
       stopWatching();
       files.close();
       output.destroy();
@@ -1135,6 +1300,10 @@ function writeZip(outPath: string, sqliteSnapshot: string | null): Promise<void>
         archive.abort();
       },
     );
+    space.onStop((reason) => {
+      fail(reason);
+      archive.abort();
+    });
 
     let archivedDatabase = false;
     archive.on("entry", (entry) => {
@@ -1142,7 +1311,7 @@ function writeZip(outPath: string, sqliteSnapshot: string | null): Promise<void>
     });
 
     output.on("close", () => {
-      if (failed) return;
+      if (settled) return;
       stopWatching();
       if (sqliteSnapshot && !archivedDatabase) {
         fail(new Error(MISSING_SNAPSHOT_MESSAGE));
@@ -1155,6 +1324,7 @@ function writeZip(outPath: string, sqliteSnapshot: string | null): Promise<void>
         fail(err as Error);
         return;
       }
+      settled = true;
       resolve();
     });
     output.on("error", fail);
@@ -1167,13 +1337,18 @@ function writeZip(outPath: string, sqliteSnapshot: string | null): Promise<void>
 
     const root = dataRoot();
     const appendAll = async () => {
+      if (sqliteSnapshot) {
+        if (!(await files.add(sqliteSnapshot, "app.sqlite"))) {
+          if (files.closed) return;
+          throw new Error(MISSING_SNAPSHOT_MESSAGE);
+        }
+        // Open now, so the name can go: see above.
+        removeStagingArtifact(sqliteSnapshot);
+      }
       if (fs.existsSync(root)) {
         await walkAndAppend(files, root, "", sqliteSnapshot, walked);
       }
       if (files.closed) return;
-      if (sqliteSnapshot) {
-        archive.file(sqliteSnapshot, { name: "app.sqlite" });
-      }
       await archive.finalize();
     };
     appendAll().catch(fail);
@@ -1234,9 +1409,44 @@ async function walkAndAppend(
 /** How many files the archive is handed open ahead of the one it is compressing. */
 const FILES_OPENED_AHEAD = 32;
 
+/**
+ * Kinds of file whose bytes are compressed already, stored in an archive as
+ * they are. Deflating them again took as long as deflating anything else, about
+ * 50 MB a second on one core, and left them slightly larger, not smaller.
+ */
+const ALREADY_COMPRESSED = new Set([
+  // archives and compressed streams
+  ".zip", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar", ".br", ".lz4",
+  ".jar", ".war", ".whl", ".apk", ".nupkg", ".crate",
+  // images, audio and video
+  ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".heic", ".heif",
+  ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi",
+  ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac",
+  // documents that are zip files inside, and compressed fonts
+  ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".epub", ".woff", ".woff2",
+  // git packs
+  ".pack",
+]);
+
+/**
+ * Whether the archive entry `name` holds bytes that are compressed already:
+ * one of {@link ALREADY_COMPRESSED}, or anything in a git object store, every
+ * object in which zlib has already compressed. The checkouts in AI Employees'
+ * working trees are mostly that: one install's 64 GB archive was 50 GB of
+ * `.git` folders, every byte of it deflated a second time.
+ */
+export function isAlreadyCompressed(name: string): boolean {
+  if (/(^|\/)[^/]*\.git\/objects\//.test(name)) return true;
+  return ALREADY_COMPRESSED.has(path.posix.extname(name).toLowerCase());
+}
+
 export type FilesAhead = {
-  /** Open `absPath` and queue it as `name`, once fewer than the limit are waiting; a file already gone is left out. */
-  add(absPath: string, name: string): Promise<void>;
+  /**
+   * Open `absPath` and queue it as `name`, once fewer than the limit are
+   * waiting. Resolves with whether it was queued: a file already gone is left
+   * out, and nothing is queued once the backup has stopped.
+   */
+  add(absPath: string, name: string): Promise<boolean>;
   /** Stop: close every file still waiting, and let `add` return. */
   close(): void;
   readonly closed: boolean;
@@ -1274,7 +1484,6 @@ export function openFilesAhead(
     next?.();
   };
   archive.on("entry", () => {
-    // The database snapshot is queued without coming through here.
     unwritten = Math.max(0, unwritten - 1);
     resume();
   });
@@ -1288,12 +1497,12 @@ export function openFilesAhead(
           wake = resolve;
         });
       }
-      if (closed) return;
+      if (closed) return false;
       let handle: fs.promises.FileHandle;
       try {
         handle = await fs.promises.open(absPath, "r");
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
         throw err;
       }
       let stats: fs.Stats;
@@ -1306,13 +1515,14 @@ export function openFilesAhead(
       // Stopped meanwhile, or no longer a plain file since it was listed.
       if (closed || !stats.isFile()) {
         await handle.close().catch(() => undefined);
-        return;
+        return false;
       }
       const stream = handle.createReadStream();
       open.add(stream);
       stream.once("close", () => open.delete(stream));
       unwritten += 1;
-      archive.append(stream, { name, stats });
+      archive.append(stream, { name, stats, store: isAlreadyCompressed(name) });
+      return true;
     },
     close() {
       closed = true;
@@ -1491,6 +1701,33 @@ export async function startCopy(
     releaseBackupCopy(id);
     throw err;
   }
+}
+
+/**
+ * Copy a finished backup still on this server to `destinationIds` again, and
+ * wait until every copy has settled — for the copies that are tried again on
+ * their own. A destination paused meanwhile is skipped. Resolves false, having
+ * done nothing, while this backup is already being copied.
+ */
+export async function copyBackupAgain(row: Backup, destinationIds: string[]): Promise<boolean> {
+  if (destinationIds.length === 0) return true;
+  if (!claimBackupCopy(row.id)) return false;
+  try {
+    await deliverBackupToDestinations(
+      row.filename,
+      backupFilePath(row.filename),
+      await offBoxRetention(),
+      { backupId: row.id, destinationIds },
+    );
+  } catch (err) {
+    const message = (err as Error)?.message ?? String(err);
+    // eslint-disable-next-line no-console
+    console.error("[backups] copying a backup off-box again failed:", message);
+    await failCopiesInFlight(row.id, destinationIds, message).catch(() => undefined);
+  } finally {
+    releaseBackupCopy(row.id);
+  }
+  return true;
 }
 
 export async function deleteBackup(id: string): Promise<boolean> {

@@ -505,6 +505,21 @@ describe("how a destination is doing", () => {
       ).detail,
       "No copy has arrived yet.",
     );
+    // The newest backup's copy is tried again on its own: say when.
+    assert.equal(
+      destinationHealth(
+        destination({
+          lastStatus: "error",
+          lastError: "do_connect: Connection to 100.64.0.7 failed (Error NT_STATUS_IO_TIMEOUT)",
+          failingSince: ago(DAY),
+          lastSyncedAt: ago(9 * DAY),
+          nextRetryAt: "2026-10-23T11:20:00.000Z",
+        }),
+        NOW,
+        GB,
+      ).detail,
+      "The destination couldn't be reached on the network. If this server reaches it over a VPN, check that the VPN is connected here. The last copy arrived 9 days ago. Genosyn will try again on its own today at 11:20.",
+    );
 
     assert.deepEqual(
       destinationHealth(destination({ lastStatus: "error", lastError: "Access denied" }), NOW, GB),

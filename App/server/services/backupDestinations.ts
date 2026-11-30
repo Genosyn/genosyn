@@ -1118,6 +1118,16 @@ export function smbErrorMessage(
   const status =
     pushStatus ??
     (output.match(/NT_STATUS_[A-Z_]+/g) ?? []).find((s) => s !== "NT_STATUS_OBJECT_NAME_COLLISION");
+  // No session at all: `do_connect: Connection to 100.64.0.7 failed
+  // (Error NT_STATUS_IO_TIMEOUT)`. Nothing answered at that address, so it is
+  // the network, not the share — one install's NAS sat behind a VPN that had
+  // logged out on the server.
+  if (/do_connect: Connection to .* failed/.test(output)) {
+    if (status === "NT_STATUS_CONNECTION_REFUSED") {
+      return `${cfg.host} refused the connection — check the host and port, and that SMB is turned on there`;
+    }
+    return `Couldn't reach ${cfg.host} on the network — check that it is on, and if this server reaches it over a VPN, that the VPN is connected here`;
+  }
   switch (status) {
     case "NT_STATUS_LOGON_FAILURE":
       return "Authentication failed — check the username, password, and domain";
@@ -1274,7 +1284,12 @@ async function inspectSmb(cfg: SmbConfig): Promise<DestinationContents> {
   return { archives: parseSmbListing(stdout), freeBytes: parseSmbFreeBytes(stdout) };
 }
 
-export function serializeDestination(row: BackupDestination) {
+/**
+ * A destination as the page shows it. `nextRetryAt` is when Genosyn will next
+ * try again, on its own, to copy the newest backup there, after its copy failed
+ * (`services/backupCopyRetry.ts`); null when nothing is waiting to be tried.
+ */
+export function serializeDestination(row: BackupDestination, nextRetryAt: Date | null = null) {
   const cfg = decodeConfig(row);
   const local = row.kind === "local" ? (cfg as LocalConfig | null) : null;
   const sftp = row.kind === "sftp" ? (cfg as SftpConfig | null) : null;
@@ -1305,6 +1320,7 @@ export function serializeDestination(row: BackupDestination) {
     lastAttemptAt: row.lastAttemptAt,
     failingSince: row.failingSince,
     lastAlertedAt: row.lastAlertedAt,
+    nextRetryAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -6,7 +6,7 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { after, before, beforeEach, describe, test } from "node:test";
+import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import type archiver from "archiver";
 import * as archiverRuntime from "archiver";
 import { config } from "../../config.js";
@@ -22,15 +22,20 @@ import {
 } from "../lib/instanceSecrets.js";
 import { AppDataSource } from "../db/datasource.js";
 import { Backup } from "../db/entities/Backup.js";
+import { BackupSchedule } from "../db/entities/BackupSchedule.js";
 import { BackupError } from "./backupErrors.js";
 import {
   backupDir,
   backupFilePath,
   bootBackups,
+  getBackupSchedule,
   ingestUploadedArchive,
+  isAlreadyCompressed,
   openFilesAhead,
+  peakBackupBytes,
   restoreFromBackup,
   runBackup,
+  setFreeSpaceForTests,
   setSnapshotBusyLimitForTests,
   sweepOrphanedStagingArtifacts,
   writeCentralDirectoryInSteps,
@@ -44,6 +49,7 @@ type MutableConfig = {
 };
 
 const mutable = config as unknown as MutableConfig;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const originalDataDir = config.dataDir;
 const originalDriver = config.db.driver;
 let tempDir = "";
@@ -169,6 +175,202 @@ describe("an automatic backup that can't fit", () => {
   test("the first backup, with nothing to go by, runs", async () => {
     const backup = await runBackup("scheduled");
     assert.equal(backup.status, "completed");
+  });
+
+  test("counts the database once: its snapshot never sits beside the whole archive", () => {
+    // One install: a 28 GB database in 64 GB archives. The finished archive is the peak.
+    assert.equal(peakBackupBytes(28, 64), 64);
+    // A database that dwarfs the rest: its snapshot beside its compressed copy.
+    assert.equal(peakBackupBytes(50, 15), 65);
+    // The first backup, with nothing to go by.
+    assert.equal(peakBackupBytes(10, 0), 10);
+    assert.equal(peakBackupBytes(0, 0), 0);
+  });
+
+  test("deletes backups past the retention window before measuring the room left", async () => {
+    const sched = await getBackupSchedule();
+    await AppDataSource.getRepository(BackupSchedule).save({
+      ...sched,
+      retentionEnabled: true,
+      retentionDays: 3,
+    });
+    const repo = AppDataSource.getRepository(Backup);
+    await fs.mkdir(backupDir(), { recursive: true });
+    // Taken three days ago, a minute later in the day than this one starts:
+    // the backup this one replaces, so it goes now rather than in an hour.
+    const expired = "backup-2026-01-01-060000.zip";
+    await fs.writeFile(backupFilePath(expired), "expired archive");
+    const old = await repo.save(
+      repo.create({
+        filename: expired,
+        kind: "scheduled",
+        status: "completed",
+        sizeBytes: 15,
+        errorMessage: "",
+        completedAt: new Date(),
+      }),
+    );
+    await repo.update({ id: old.id }, { createdAt: new Date(Date.now() - 3 * DAY_MS + 60_000) });
+    // The newest, too large for any disk, so this backup still can't fit.
+    const newest = "backup-2026-01-03-060000.zip";
+    await fs.writeFile(backupFilePath(newest), await zipOf({ "app.sqlite": "database" }));
+    await repo.save(
+      repo.create({
+        filename: newest,
+        kind: "scheduled",
+        status: "completed",
+        sizeBytes: 2 ** 52,
+        errorMessage: "",
+        completedAt: new Date(),
+      }),
+    );
+
+    await assert.rejects(
+      runBackup("scheduled"),
+      /The one backup kept here takes .*, and stays until a newer one is complete/,
+    );
+
+    assert.equal(await exists(backupFilePath(expired)), false, "the expired backup was still taking room");
+    assert.equal(await repo.findOneBy({ filename: expired }), null);
+    assert.equal(await exists(backupFilePath(newest)), true, "the newest backup must stay");
+  });
+});
+
+describe("the room a backup leaves free", () => {
+  afterEach(() => setFreeSpaceForTests());
+
+  test("a backup doesn't start on a disk already down to it", async () => {
+    setFreeSpaceForTests({ read: async () => 512 * 1024 ** 2 });
+
+    await assert.rejects(
+      runBackup("manual"),
+      /a backup stops rather than leave less than 2\.0 GB for the database/,
+    );
+
+    const failed = await AppDataSource.getRepository(Backup).findOneByOrFail({ status: "failed" });
+    assert.match(failed.errorMessage, /This server is down to 512 MB free/);
+    assert.deepEqual(await fs.readdir(backupDir()), []);
+  });
+
+  test("stops part-way when the disk runs low, and leaves nothing behind", async () => {
+    getEffectiveInstanceSecrets();
+    // Enough to keep the archive busy for a while after the snapshot lands.
+    await fs.writeFile(
+      path.join(tempDir, "companies", "release-lab", "recording.bin"),
+      randomBytes(24 * 1024 * 1024),
+    );
+    let low = false;
+    setFreeSpaceForTests({ checkMs: 5, read: async () => (low ? 1024 : 1024 ** 4) });
+    // Something else on the host fills the disk while the archive is written.
+    const restore = patchSnapshot(() => {
+      low = true;
+    });
+    try {
+      await assert.rejects(
+        withSqliteDriver(() => runBackup("manual")),
+        /This server is down to 1\.0 KB free/,
+      );
+    } finally {
+      restore();
+    }
+
+    assert.deepEqual(await listBackupDir(), [], "the stopped backup left files behind");
+  });
+});
+
+describe("what goes into the archive, and how", () => {
+  test("the database goes first, and its snapshot's file is gone before anything else is read", async (t) => {
+    getEffectiveInstanceSecrets();
+    await fs.writeFile(path.join(tempDir, "companies", "release-lab", "marker.txt"), "marker");
+    let stagingPath = "";
+    const restore = patchSnapshot((dest) => {
+      stagingPath = dest;
+    });
+    // The walk of the data directory starts once the database is queued.
+    let snapshotOnDiskDuringWalk: boolean | null = null;
+    const readdir = fsSync.promises.readdir.bind(fsSync.promises) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    t.mock.method(fsSync.promises, "readdir", (...args: unknown[]) => {
+      if (snapshotOnDiskDuringWalk === null && args[0] === tempDir) {
+        snapshotOnDiskDuringWalk = fsSync.existsSync(stagingPath);
+      }
+      return readdir(...args);
+    });
+
+    let backup;
+    try {
+      backup = await withSqliteDriver(() => runBackup("manual"));
+    } finally {
+      restore();
+    }
+
+    assert.notEqual(stagingPath, "", "never observed a staged snapshot");
+    assert.equal(snapshotOnDiskDuringWalk, false, "the snapshot's file sat beside the archive");
+    const entries = await archiveEntries(backupFilePath(backup.filename));
+    assert.equal(entries[0]?.path, "app.sqlite");
+    assert.ok(entries[0].uncompressedSize > 0, "the archive lost its database snapshot");
+    assert.ok(entries.some((entry) => entry.path === "companies/release-lab/marker.txt"));
+  });
+
+  test("what is compressed already is stored as it is, and comes back byte for byte", async () => {
+    const repo = path.join(tempDir, "companies", "release-lab", "employees", "jamie", "repo");
+    const files = {
+      pack: path.join(repo, ".git", "objects", "pack", "pack-1.pack"),
+      loose: path.join(repo, ".git", "objects", "ab", "cdef0123"),
+      readme: path.join(repo, "README.md"),
+    };
+    const pack = randomBytes(64 * 1024);
+    for (const file of Object.values(files)) await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(files.pack, pack);
+    await fs.writeFile(files.loose, randomBytes(512));
+    await fs.writeFile(files.readme, "hello\n".repeat(2000));
+
+    const backup = await runBackup("manual");
+
+    const base = "companies/release-lab/employees/jamie/repo";
+    const archived = await readZipFile(backupFilePath(backup.filename), async (zip) => {
+      const method = (name: string) =>
+        (zip.entries.find((entry) => entry.path === name) as unknown as { compressionMethod: number })
+          ?.compressionMethod;
+      const packEntry = zip.entries.find((entry) => entry.path === `${base}/.git/objects/pack/pack-1.pack`)!;
+      return {
+        pack: method(`${base}/.git/objects/pack/pack-1.pack`),
+        loose: method(`${base}/.git/objects/ab/cdef0123`),
+        readme: method(`${base}/README.md`),
+        packBytes: await zip.read(packEntry),
+      };
+    });
+    const STORED = 0;
+    const DEFLATED = 8;
+    assert.equal(archived.pack, STORED);
+    assert.equal(archived.loose, STORED);
+    assert.equal(archived.readme, DEFLATED);
+    assert.deepEqual(archived.packBytes, pack);
+  });
+
+  test("knows what is compressed already", () => {
+    for (const name of [
+      "companies/a/employees/b/repo/.git/objects/pack/pack-1.pack",
+      "companies/a/employees/b/repo/.git/objects/ab/cdef0123",
+      ".private/repositories/c/remote.git/objects/ab/cdef0123",
+      ".private/browser-recordings/c/run/session.MP4",
+      "companies/a/attachments/photo.jpeg",
+      "companies/a/attachments/export.tar.gz",
+      "companies/a/attachments/report.docx",
+    ]) {
+      assert.equal(isAlreadyCompressed(name), true, name);
+    }
+    for (const name of [
+      "app.sqlite",
+      "companies/a/employees/b/repo/.git/index",
+      "companies/a/employees/b/repo/.git/config",
+      "companies/a/employees/b/repo/src/index.ts",
+      "companies/a/employees/b/repo/objects/thing.json",
+      "companies/a/employees/b/repo/.gitignore",
+    ]) {
+      assert.equal(isAlreadyCompressed(name), false, name);
+    }
   });
 });
 

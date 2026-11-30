@@ -288,6 +288,8 @@ await app.check("Problems lead the summary, each with its reason", async () => {
       lastError: "The copy to nas.local didn't finish within 7.6 hours",
       failingSince: hoursAgo(10 * DAY),
       lastSyncedAt: hoursAgo(11 * DAY),
+      // The newest backup's copy is tried again on its own.
+      nextRetryAt: hoursAgo(-1.5),
     }),
   ];
   world.history[0] = backup({
@@ -311,7 +313,11 @@ await app.check("Problems lead the summary, each with its reason", async () => {
   await expectFact(page, "Automatic backups", "Off");
   const row = destinationRow(page, "Synology");
   await row.getByText(/^Copies failing since /).waitFor();
-  await row.getByText(/The last copy arrived 11 days ago\.$/).waitFor();
+  await row
+    .getByText(
+      /The last copy arrived 11 days ago\. Genosyn will try again on its own .+ at \d\d:\d\d\.$/,
+    )
+    .waitFor();
   await app.shot(page, "backups-page-problems");
   await page.close();
 });

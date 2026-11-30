@@ -67,9 +67,15 @@ export function Backups() {
         <Code>Save</Code>. The hour is in the server&apos;s time zone, which the field names, and
         the card says when the next backup runs. Every automatic backup is copied to your off-box
         destinations as soon as it is written. If the server was down when one was due, it runs
-        when the server comes back. An automatic backup that clearly won&apos;t fit, going by the
-        size of the database and the last backup, fails straight away and says how much room it
-        needs; <Code>Back up now</Code> always tries.
+        when the server comes back.
+      </P>
+      <P>
+        Each backup first deletes the backups past the retention window on this server, then
+        checks for room: about the size of the last backup (more when the database is large),
+        plus 2 GB. An automatic backup that clearly won&apos;t fit fails straight away, and says
+        how much room it needs and how much the backups kept here take.{" "}
+        <Code>Back up now</Code> always tries. Either way, a backup stops rather than leave less
+        than 2 GB free on the server&apos;s disk, which the database needs to keep working.
       </P>
 
       <H2 id="off-box-destinations">Off-box destinations</H2>
@@ -112,6 +118,14 @@ export function Backups() {
         Genosyn deletes there, still taking up space, until it is emptied: turn it off for that
         folder, or empty it on a schedule.
       </P>
+      <P>
+        A copy that fails is tried again on its own, so a NAS that was rebooting, or a VPN that
+        dropped, gets the newest backup once it is back. The first try comes an hour after the
+        failure. After that, each wait lasts as long as the destination has been failing, up to
+        12 hours. Tries stop when the copy arrives, when a newer backup takes its place, or when
+        the destination is paused. A failing destination&apos;s status says when Genosyn will
+        try next.
+      </P>
 
       <H3 id="test">Testing a destination</H3>
       <P>
@@ -121,8 +135,8 @@ export function Backups() {
         destination&apos;s own reason it failed, such as a wrong password or a share that
         doesn&apos;t exist. A new or edited destination is tested as soon as it is saved. Its
         status line then reads <Strong>Working</Strong> with when the last copy arrived,{" "}
-        <Strong>Copies failing since</Strong> a date with the error, <Strong>Paused</Strong>, or{" "}
-        <Strong>Not tested yet</Strong>.
+        <Strong>Copies failing since</Strong> a date with the error and when Genosyn will try
+        again, <Strong>Paused</Strong>, or <Strong>Not tested yet</Strong>.
       </P>
       <P>
         The <Code>⋯</Code> menu beside it has <Code>Pause copies here</Code> (and{" "}
@@ -222,11 +236,13 @@ export function Backups() {
         than the server&apos;s disk. One <Code>Save</Code> covers both.
       </P>
       <P>
-        <Strong>On this server.</Strong> Applied every hour and after every backup, to every
-        backup — automatic, manual, or not — and whether or not automatic backups are on. Saving it
-        applies it at once, and says how many it deleted. The newest backup is always kept however
-        old it is (and the newest one that opens, if that is older), and uploaded backups are
-        never deleted.
+        <Strong>On this server.</Strong> Applied every hour, and before and after every backup, to
+        every backup — automatic, manual, or not — and whether or not automatic backups are on.
+        Saving it applies it at once, and says how many it deleted. The newest backup is always
+        kept however old it is (and the newest one that opens, if that is older), and uploaded
+        backups are never deleted. A backup taken at this time of day N days ago counts as N days
+        old: with daily backups and 3 days, the one from three days ago is deleted just before the
+        next is taken, so the server never holds more than three.
       </P>
       <P>
         <Strong>On off-box destinations.</Strong> Off until you turn it on. Applied each time a
@@ -276,6 +292,11 @@ export function Backups() {
         always whole; one interrupted by a restart is swept up on the next start. SQLite is copied
         a few pages at a time, so Genosyn keeps answering while a backup runs, and a backup that
         can&apos;t copy the database fails with the reason instead of saving an archive without it.
+        The database goes into the archive first, and its copy is deleted from the disk as soon as
+        it is in, so a backup never needs room for the whole database and the whole archive at
+        once. Files that are compressed already — the git history in AI Employees&apos; checkouts,
+        images, video, other archives — are stored as they are rather than compressed a second
+        time, which saves the time it took and no space.
         Work carries on while a backup is written, so a file deleted or renamed before its turn
         comes — a browser recording finishing, a branch pruned in an AI Employee&apos;s checkout
         — is left out of that backup rather than failing it. Folders named{" "}

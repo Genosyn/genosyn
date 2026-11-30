@@ -2518,6 +2518,8 @@ export type BackupDestination = {
   failingSince: string | null;
   /** When master admins were last emailed about the current failures. */
   lastAlertedAt: string | null;
+  /** When Genosyn next tries the newest backup's failed copy here again, on its own; null when nothing waits. */
+  nextRetryAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
