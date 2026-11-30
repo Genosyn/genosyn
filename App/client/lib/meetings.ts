@@ -88,6 +88,15 @@ export type MeetingActionItem = {
   activityId: string | null;
 };
 
+/** One page of `GET /meetings?limit=…`: the rows, how many match, and the cursor on. */
+export type MeetingPage = {
+  meetings: Meeting[];
+  total: number;
+  hasMore: boolean;
+  /** Pass back as `cursor`, with the same filters, for the next page; null on the last. */
+  nextCursor: string | null;
+};
+
 export type Meeting = {
   id: string;
   calendarEventId: string | null;
@@ -242,6 +251,20 @@ export const meetingsApi = {
     if (params.limit) query.set("limit", String(params.limit));
     const suffix = query.toString();
     return api.get<{ meetings: Meeting[] }>(`${base(companyId)}${suffix ? `?${suffix}` : ""}`);
+  },
+
+  /**
+   * One page of every meeting, newest first, with how many there are and the
+   * cursor to the next page — what Recorded reads, a page at a time.
+   */
+  meetingsPage: (
+    companyId: string,
+    params: { status?: MeetingStatus; limit: number; cursor?: string | null },
+  ) => {
+    const query = new URLSearchParams({ limit: String(params.limit) });
+    if (params.status) query.set("status", params.status);
+    if (params.cursor) query.set("cursor", params.cursor);
+    return api.get<MeetingPage>(`${base(companyId)}?${query.toString()}`);
   },
 
   meeting: (companyId: string, id: string) => api.get<MeetingDetail>(`${base(companyId)}/${id}`),

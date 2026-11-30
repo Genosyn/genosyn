@@ -46,7 +46,9 @@ export function Meetings() {
         AI Employee that owns it, which produces a summary and a list of what people actually
         committed to. Those commitments become real dated rows in the{" "}
         <DocLink to="/docs/revenue">Follow-ups</DocLink> queue your team already works from — not a
-        second inbox nobody opens.
+        second inbox nobody opens. <Strong>Meetings → Recorded</Strong> lists every meeting,
+        newest first, 50 at a time: <Strong>Load older meetings</Strong> at the foot of the list
+        reads the next 50, and the line beside it says how many there are in all.
       </P>
 
       <Callout kind="info" title="Live notetaking supports Google Meet.">
