@@ -21,6 +21,7 @@ import {
   InvoiceStatus,
 } from "../lib/api";
 import { errorMessage } from "../lib/errors";
+import { matchesFinanceDocument } from "../lib/financeDocumentSearch";
 import {
   companyToday,
   invoiceStatsView,
@@ -45,6 +46,11 @@ import {
   ArchivedTag,
   FilterTab,
 } from "../components/finance/ArchiveControls";
+import {
+  DocumentSearchBar,
+  NoDocumentMatches,
+  useDocumentSearch,
+} from "../components/finance/DocumentSearch";
 import { InvoiceStatsPanel } from "../components/finance/InvoiceStatsPanel";
 import { InvoiceStatusBadge } from "../components/finance/InvoiceStatusBadge";
 import { StatsUnavailable, StatsViewBar } from "../components/finance/StatsPanel";
@@ -76,6 +82,8 @@ const BALANCE_DUE_HINT =
 /** Beside the disabled tick box of an archived invoice a figure shows. */
 const ALREADY_ARCHIVED_HINT = "Already archived — restore it from the Archived tab";
 
+const NOUN = { one: "invoice", many: "invoices" };
+
 /**
  * Invoice list with status-tab filter. Phase A of the Finance milestone
  * (M19). Click any row to open the detail page. Each row's menu leads with
@@ -91,6 +99,11 @@ const ALREADY_ARCHIVED_HINT = "Already archived — restore it from the Archived
  * how long customers take to pay. A click on a figure filters the list to
  * exactly the invoices it counts, kept in the address as `?show=` so the view
  * survives a reload and can be linked to; any status tab, or Show all, ends it.
+ *
+ * The search box above the tabs (`DocumentSearch`) finds invoices by number,
+ * customer, or the recurring invoice that created them. It narrows the tab or
+ * figure on screen, every tab counts what matches, and the address keeps it as
+ * `?q=`. Changing it clears the selection, as changing tabs does.
  */
 export default function FinanceInvoices() {
   const { company } = useOutletContext<FinanceOutletCtx>();
@@ -100,6 +113,7 @@ export default function FinanceInvoices() {
   const downloadPdf = useDocumentPdfDownload(company.id, "invoice");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const search = useDocumentSearch();
   const [invoices, setInvoices] = React.useState<InvoiceListItem[] | null>(null);
   const [filter, setFilter] = React.useState<StatusFilter>("active");
   const [stats, setStats] = React.useState<InvoiceStats | null>(null);
@@ -173,14 +187,24 @@ export default function FinanceInvoices() {
     if (viewKey) showView(null);
   }
 
+  // Every invoice the search keeps, archived and void ones included: what the
+  // tabs count, and what the tab or figure on screen narrows.
+  const matching = React.useMemo(
+    () =>
+      invoices && search.query
+        ? invoices.filter((inv) => matchesFinanceDocument(inv, search.query))
+        : invoices,
+    [invoices, search.query],
+  );
+
   const filtered = React.useMemo(() => {
-    if (!invoices) return null;
-    if (view) return rowsInView(invoices, view);
-    if (filter === "archived") return invoices.filter((inv) => inv.archivedAt);
-    const listed = invoices.filter((inv) => !inv.archivedAt);
+    if (!matching) return null;
+    if (view) return rowsInView(matching, view);
+    if (filter === "archived") return matching.filter((inv) => inv.archivedAt);
+    const listed = matching.filter((inv) => !inv.archivedAt);
     if (filter === "active") return listed.filter((inv) => inv.status !== "void");
     return listed.filter((inv) => displayInvoiceStatus(inv, undefined, today) === filter);
-  }, [invoices, filter, view, today]);
+  }, [matching, filter, view, today]);
 
   const counts = React.useMemo(() => {
     const c: Record<StatusFilter, number> = {
@@ -194,7 +218,7 @@ export default function FinanceInvoices() {
       void: 0,
       archived: 0,
     };
-    for (const inv of invoices ?? []) {
+    for (const inv of matching ?? []) {
       if (inv.archivedAt) {
         c.archived += 1;
         continue;
@@ -203,7 +227,7 @@ export default function FinanceInvoices() {
       c[displayInvoiceStatus(inv, undefined, today)] += 1;
     }
     return c;
-  }, [invoices, today]);
+  }, [matching, today]);
 
   const rows = React.useMemo(() => filtered ?? [], [filtered]);
   const selection = useArchiveSelection({
@@ -214,9 +238,10 @@ export default function FinanceInvoices() {
       view
         ? !inv.archivedAt && !invoiceArchiveBlocker(inv)
         : filter === "archived" || !invoiceArchiveBlocker(inv),
-    view: view ? `stats:${view.key}` : filter,
+    // A different search is a different set of rows, as a different tab is.
+    view: `${view ? `stats:${view.key}` : filter}|${search.query?.key ?? ""}`,
     bulkUrl: `/api/companies/${company.id}/invoices/bulk`,
-    noun: { one: "invoice", many: "invoices" },
+    noun: NOUN,
     onChanged: (ids, action) => {
       const archivedAt = action === "archive" ? new Date().toISOString() : null;
       setInvoices(
@@ -347,7 +372,10 @@ export default function FinanceInvoices() {
       )}
 
       {/* Held back until the first load, so the figures above can't arrive
-          and push the tabs down. */}
+          and push the search and the tabs down. */}
+      {invoices && (
+        <DocumentSearchBar search={search} noun={NOUN} matches={matching?.length ?? 0} />
+      )}
       {invoices && (
         <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
           {FILTERS.map((f) => (
@@ -387,7 +415,7 @@ export default function FinanceInvoices() {
         <StatsViewBar
           label={view.label}
           count={filtered.length}
-          noun={{ one: "invoice", many: "invoices" }}
+          noun={NOUN}
           onClear={() => showView(null)}
         />
       )}
@@ -396,6 +424,8 @@ export default function FinanceInvoices() {
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
+      ) : filtered.length === 0 && search.query ? (
+        <NoDocumentMatches search={search} noun={NOUN} elsewhere={matching?.length ?? 0} />
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">

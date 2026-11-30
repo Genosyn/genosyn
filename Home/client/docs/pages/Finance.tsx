@@ -154,6 +154,12 @@ export function Finance() {
           <Strong>Void</Strong> — terminal cancellation, available on any non-draft estimate.
         </LI>
       </OL>
+      <P>
+        <Code>Finance → Estimates</Code> opens on <Strong>All</Strong>: every estimate you
+        haven&apos;t archived, which the other tabs narrow down by status. The search box above
+        the tabs finds estimates by number or by the customer&apos;s name or email, the way{" "}
+        <DocLink to="/docs/finance#invoices-search">invoice search</DocLink> does.
+      </P>
 
       <H3 id="estimates-figures">Estimate figures</H3>
       <P>
@@ -374,6 +380,23 @@ export function Finance() {
         <DocLink to="/docs/finance#invoices-archive">archive</DocLink> wait under{" "}
         <Code>Archived</Code>, and the other tabs narrow Active down by status. An invoice turns{" "}
         <Code>overdue</Code> the day after its due date: it is due all of that day.
+      </P>
+
+      <H3 id="invoices-search">Finding an invoice</H3>
+      <P>
+        The search box above the tabs finds invoices by number, by the customer&apos;s name or
+        email, or by the name of the{" "}
+        <DocLink to="/docs/finance#recurring-invoices">recurring invoice</DocLink> that created
+        them. Every word you type has to match, in any order, and case and accents don&apos;t
+        matter, so <Code>societe</Code> finds Société Générale. A number matches however you type
+        it: <Code>INV-12</Code>, <Code>inv12</Code>, <Code>#12</Code> and <Code>0012</Code> all
+        find <Code>ACME-CORP-INV-0012</Code>. Notes and line items aren&apos;t searched.
+      </P>
+      <P>
+        The search narrows whichever tab or figure you are looking at, and every tab counts what
+        matches, so a match that is void or archived shows in that tab&apos;s count. The address
+        keeps the search (for example <Code>?q=acme</Code>), so a reload or the way back from an
+        invoice brings it with you, and a link to it opens the list already searched.
       </P>
 
       <H3 id="invoices-figures">Invoice figures</H3>

@@ -21,6 +21,7 @@ import {
   formatMoney,
 } from "../lib/api";
 import { errorMessage } from "../lib/errors";
+import { matchesFinanceDocument } from "../lib/financeDocumentSearch";
 import {
   companyToday,
   estimateStatsView,
@@ -44,6 +45,11 @@ import {
   ArchivedTag,
   FilterTab,
 } from "../components/finance/ArchiveControls";
+import {
+  DocumentSearchBar,
+  NoDocumentMatches,
+  useDocumentSearch,
+} from "../components/finance/DocumentSearch";
 import { EstimateStatsPanel } from "../components/finance/EstimateStatsPanel";
 import { StatsUnavailable, StatsViewBar } from "../components/finance/StatsPanel";
 import { useArchiveSelection } from "../components/finance/useArchiveSelection";
@@ -77,6 +83,8 @@ const STATUS_BADGE: Record<DisplayEstimateStatus, string> = {
 /** Beside the disabled tick box of an archived estimate a figure shows. */
 const ALREADY_ARCHIVED_HINT = "Already archived — restore it from the Archived tab";
 
+const NOUN = { one: "estimate", many: "estimates" };
+
 /**
  * Estimate (Quotation) list with status-tab filter. Mirrors the
  * Invoices list — click any row to open the detail page, each row's menu
@@ -90,6 +98,10 @@ const ALREADY_ARCHIVED_HINT = "Already archived — restore it from the Archived
  * to lapse, and what was won but not billed. A click on a figure filters the
  * list to exactly the estimates it counts, kept in the address as `?show=`;
  * any status tab, or Show all, ends it.
+ *
+ * The search box above the tabs (`DocumentSearch`) finds estimates by number
+ * or customer, the way the Invoices list does: it narrows the tab or figure on
+ * screen, every tab counts what matches, and the address keeps it as `?q=`.
  */
 export default function FinanceEstimates() {
   const { company } = useOutletContext<FinanceOutletCtx>();
@@ -99,6 +111,7 @@ export default function FinanceEstimates() {
   const downloadPdf = useDocumentPdfDownload(company.id, "estimate");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const search = useDocumentSearch();
   const [estimates, setEstimates] = React.useState<EstimateListItem[] | null>(null);
   const [filter, setFilter] = React.useState<StatusFilter>("all");
   const [stats, setStats] = React.useState<EstimateStats | null>(null);
@@ -246,14 +259,24 @@ export default function FinanceEstimates() {
     );
   }
 
+  // Every estimate the search keeps, archived ones included: what the tabs
+  // count, and what the tab or figure on screen narrows.
+  const matching = React.useMemo(
+    () =>
+      estimates && search.query
+        ? estimates.filter((est) => matchesFinanceDocument(est, search.query))
+        : estimates,
+    [estimates, search.query],
+  );
+
   const filtered = React.useMemo(() => {
-    if (!estimates) return null;
-    if (view) return rowsInView(estimates, view);
-    if (filter === "archived") return estimates.filter((est) => est.archivedAt);
-    const active = estimates.filter((est) => !est.archivedAt);
+    if (!matching) return null;
+    if (view) return rowsInView(matching, view);
+    if (filter === "archived") return matching.filter((est) => est.archivedAt);
+    const active = matching.filter((est) => !est.archivedAt);
     if (filter === "all") return active;
     return active.filter((est) => displayEstimateStatus(est, undefined, today) === filter);
-  }, [estimates, filter, view, today]);
+  }, [matching, filter, view, today]);
 
   const counts = React.useMemo(() => {
     const c: Record<StatusFilter, number> = {
@@ -267,7 +290,7 @@ export default function FinanceEstimates() {
       void: 0,
       archived: 0,
     };
-    for (const est of estimates ?? []) {
+    for (const est of matching ?? []) {
       if (est.archivedAt) {
         c.archived += 1;
         continue;
@@ -276,7 +299,7 @@ export default function FinanceEstimates() {
       c[displayEstimateStatus(est, undefined, today)] += 1;
     }
     return c;
-  }, [estimates, today]);
+  }, [matching, today]);
 
   const rows = React.useMemo(() => filtered ?? [], [filtered]);
   const selection = useArchiveSelection({
@@ -284,9 +307,10 @@ export default function FinanceEstimates() {
     // A figure's view only ever archives: the archived estimates it shows
     // stay where they are, restored from the Archived tab.
     canSelect: (est) => !view || !est.archivedAt,
-    view: view ? `stats:${view.key}` : filter,
+    // A different search is a different set of rows, as a different tab is.
+    view: `${view ? `stats:${view.key}` : filter}|${search.query?.key ?? ""}`,
     bulkUrl: `/api/companies/${company.id}/estimates/bulk`,
-    noun: { one: "estimate", many: "estimates" },
+    noun: NOUN,
     onChanged: (ids, action) => {
       const archivedAt = action === "archive" ? new Date().toISOString() : null;
       setEstimates(
@@ -347,7 +371,10 @@ export default function FinanceEstimates() {
       )}
 
       {/* Held back until the first load, so the figures above can't arrive
-          and push the tabs down. */}
+          and push the search and the tabs down. */}
+      {estimates && (
+        <DocumentSearchBar search={search} noun={NOUN} matches={matching?.length ?? 0} />
+      )}
       {estimates && (
         <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
           {FILTERS.map((f) => (
@@ -380,7 +407,7 @@ export default function FinanceEstimates() {
         <StatsViewBar
           label={view.label}
           count={filtered.length}
-          noun={{ one: "estimate", many: "estimates" }}
+          noun={NOUN}
           onClear={() => showView(null)}
         />
       )}
@@ -389,6 +416,8 @@ export default function FinanceEstimates() {
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
+      ) : filtered.length === 0 && search.query ? (
+        <NoDocumentMatches search={search} noun={NOUN} elsewhere={matching?.length ?? 0} />
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
