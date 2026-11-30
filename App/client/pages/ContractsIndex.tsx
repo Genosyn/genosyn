@@ -10,8 +10,10 @@ import {
 } from "lucide-react";
 import { api, Customer, CustomerContract } from "../lib/api";
 import { customerOptionLabel } from "../lib/customerLabel";
+import { fieldsMatchWords } from "../lib/listSearch";
 import { Breadcrumbs } from "../components/AppShell";
 import { Button } from "../components/ui/Button";
+import { ListSearchBar, NoListMatches, useListSearch } from "../components/ui/ListSearch";
 import { Select } from "../components/ui/Select";
 import { Spinner } from "../components/ui/Spinner";
 import { useDialog } from "../components/ui/Dialog";
@@ -21,15 +23,22 @@ import { formatContractSize, formatSignedDate } from "../lib/contracts";
 import { CustomersOutletCtx } from "./CustomersLayout";
 import { useLiveRefetch } from "../components/CompanySocket";
 
+const NOUN = { one: "contract", many: "contracts" };
+
 /**
  * Every signed contract for the company, across all customers — the
  * "upload all the contracts" surface. Each row links to its customer (when
  * tagged) and offers download / edit / delete. Per-customer uploads live on
  * the customer edit page; both share the same upload modal.
+ *
+ * The search box (`ListSearch`) finds contracts by title, file name or
+ * customer, within the customer picked beside it; the address keeps it as
+ * `?q=`.
  */
 export default function ContractsIndex() {
   const { company } = useOutletContext<CustomersOutletCtx>();
   const dialog = useDialog();
+  const search = useListSearch();
   const [contracts, setContracts] = React.useState<CustomerContract[] | null>(null);
   const [customers, setCustomers] = React.useState<Customer[]>([]);
   const [filter, setFilter] = React.useState("");
@@ -55,10 +64,15 @@ export default function ContractsIndex() {
 
   const visible = React.useMemo(() => {
     if (!contracts) return [];
-    if (!filter) return contracts;
-    if (filter === "__none__") return contracts.filter((c) => !c.customerId);
-    return contracts.filter((c) => c.customerId === filter);
-  }, [contracts, filter]);
+    const forCustomer = !filter
+      ? contracts
+      : filter === "__none__"
+        ? contracts.filter((c) => !c.customerId)
+        : contracts.filter((c) => c.customerId === filter);
+    return forCustomer.filter((c) =>
+      fieldsMatchWords([c.title, c.filename, c.customer?.name], search.words),
+    );
+  }, [contracts, filter, search.words]);
 
   async function remove(c: CustomerContract) {
     const ok = await dialog.confirm({
@@ -113,10 +127,29 @@ export default function ContractsIndex() {
         </div>
       </div>
 
+      {contracts && (contracts.length > 0 || search.words.length > 0) && (
+        <ListSearchBar
+          search={search}
+          noun={NOUN}
+          placeholder="Search by title or customer"
+          matches={visible.length}
+        />
+      )}
+
       {contracts === null ? (
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
+      ) : visible.length === 0 && contracts.length > 0 && search.words.length > 0 ? (
+        <NoListMatches
+          search={search}
+          noun={NOUN}
+          hint={
+            filter
+              ? "Search finds contracts by title, file name or customer, among the ones for the customer picked above."
+              : "Search finds contracts by title, file name or customer."
+          }
+        />
       ) : visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <FileSignature size={24} className="mx-auto text-slate-300 dark:text-slate-600" />

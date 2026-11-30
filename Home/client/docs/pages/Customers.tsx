@@ -383,7 +383,9 @@ export function Customers() {
       <UL>
         <LI>
           The <Code>Customers → Contracts</Code> page lists every contract across all accounts,
-          filterable by customer. Upload from here and pick which account it belongs to.
+          filterable by customer, and its search box finds one by title, file name or customer —
+          within the customer picked, if you picked one. Upload from here and pick which account
+          it belongs to.
         </LI>
         <LI>
           Each customer&apos;s <Strong>Documents</Strong> tab, and its edit page, has a{" "}

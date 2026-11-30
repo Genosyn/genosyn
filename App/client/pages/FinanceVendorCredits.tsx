@@ -1,8 +1,10 @@
 import React from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { api, VendorCredit, formatMoney } from "../lib/api";
+import { api, VendorCreditListItem, formatMoney } from "../lib/api";
+import { financeDocumentQuery, matchesFinanceDocument } from "../lib/financeDocumentSearch";
 import { Breadcrumbs } from "../components/AppShell";
 import { useLiveRefetch } from "../components/CompanySocket";
+import { ListSearchBar, NoListMatches, useListSearch } from "../components/ui/ListSearch";
 import { Spinner } from "../components/ui/Spinner";
 import { FinanceOutletCtx } from "./FinanceLayout";
 
@@ -12,23 +14,37 @@ const STATUS_BADGE: Record<string, string> = {
   void: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300",
 };
 
+const NOUN = { one: "vendor credit", many: "vendor credits" };
+
 /**
  * Vendor credits list. Phase H of the Finance milestone (M19) — the AP mirror
- * of the credit-notes register. Vendor credits are raised from a bill's detail
- * page.
+ * of the credit-notes register, each row naming the vendor it came from.
+ * Vendor credits are raised from a bill's detail page. The search box finds
+ * them by number or vendor (`ListSearch`), and the address keeps it as `?q=`.
  */
 export default function FinanceVendorCredits() {
   const { company } = useOutletContext<FinanceOutletCtx>();
-  const [credits, setCredits] = React.useState<VendorCredit[] | null>(null);
+  const search = useListSearch();
+  const query = React.useMemo(() => financeDocumentQuery(search.text), [search.text]);
+  const [credits, setCredits] = React.useState<VendorCreditListItem[] | null>(null);
 
   const reload = React.useCallback(async () => {
-    setCredits(await api.get<VendorCredit[]>(`/api/companies/${company.id}/vendor-credits`));
+    setCredits(
+      await api.get<VendorCreditListItem[]>(`/api/companies/${company.id}/vendor-credits`),
+    );
   }, [company.id]);
 
   React.useEffect(() => {
     reload().catch(() => setCredits([]));
   }, [reload]);
   useLiveRefetch("bill", reload);
+  // A renamed vendor renames the rows that name them.
+  useLiveRefetch("vendor", reload);
+
+  const matching = React.useMemo(
+    () => (credits && query ? credits.filter((c) => matchesFinanceDocument(c, query)) : credits),
+    [credits, query],
+  );
 
   return (
     <div className="page-shell p-4 sm:p-8">
@@ -40,10 +56,18 @@ export default function FinanceVendorCredits() {
           ]}
         />
       </div>
-      <h1 className="mb-4 text-2xl font-semibold text-slate-900 dark:text-slate-100">
+      <h1 className="mb-4 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">
         Vendor credits
       </h1>
-      {credits === null ? (
+      {credits && (credits.length > 0 || query) && (
+        <ListSearchBar
+          search={search}
+          noun={NOUN}
+          placeholder="Search by number or vendor"
+          matches={matching?.length ?? 0}
+        />
+      )}
+      {credits === null || matching === null ? (
         <div className="flex justify-center p-12">
           <Spinner />
         </div>
@@ -52,28 +76,38 @@ export default function FinanceVendorCredits() {
           No vendor credits yet. Raise one from a bill&apos;s detail page with the{" "}
           <span className="font-medium">Vendor credit</span> action.
         </div>
+      ) : matching.length === 0 ? (
+        <NoListMatches
+          search={search}
+          noun={NOUN}
+          hint="Search finds vendor credits by number, or by the vendor’s name or email."
+        />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <table className="w-full text-sm">
             <thead className="text-left border-b border-slate-200 bg-slate-50/80 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-2">Number</th>
-                <th className="px-4 py-2 text-right">Total</th>
-                <th className="px-4 py-2 text-right">Open</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2">Date</th>
+                <th className="px-4 py-2 font-medium">Number</th>
+                <th className="px-4 py-2 font-medium">Vendor</th>
+                <th className="px-4 py-2 text-right font-medium">Total</th>
+                <th className="px-4 py-2 text-right font-medium">Open</th>
+                <th className="px-4 py-2 font-medium">Status</th>
+                <th className="px-4 py-2 font-medium">Date</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {credits.map((c) => (
+              {matching.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                  <td className="px-4 py-2 font-medium">
+                  <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">
                     <Link
                       to={`/c/${company.slug}/finance/vendor-credits/${c.slug}`}
-                      className="text-sky-600 hover:underline dark:text-sky-400"
+                      className="touch-target relative font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                     >
                       {c.number || "(draft)"}
                     </Link>
+                  </td>
+                  <td className="px-4 py-2 text-slate-700 dark:text-slate-200">
+                    {c.vendor?.name ?? "—"}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums">
                     {formatMoney(c.totalCents, c.currency)}
@@ -91,7 +125,7 @@ export default function FinanceVendorCredits() {
                       {c.status}
                     </span>
                   </td>
-                  <td className="px-4 py-2 text-slate-500 dark:text-slate-400">
+                  <td className="whitespace-nowrap px-4 py-2 text-slate-500 dark:text-slate-400">
                     {new Date(c.issueDate).toISOString().slice(0, 10)}
                   </td>
                 </tr>

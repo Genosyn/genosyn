@@ -5453,6 +5453,12 @@ export type CustomerRefundRow = {
   reversedAt: string | null;
 };
 
+/** A row of Finance → Credit notes: the credit and the customer it was issued to. */
+export type CustomerCreditListItem = CustomerCredit & {
+  /** Null for a credit whose customer row is gone. */
+  customer: { id: string; name: string; slug: string; email: string } | null;
+};
+
 export type CreditNoteDetail = CustomerCredit & {
   lines: CustomerCreditLine[];
   applications: CustomerCreditApplicationRow[];
@@ -5508,6 +5514,12 @@ export type VendorRefundRow = {
   refundedAt: string;
   method: string;
   reversedAt: string | null;
+};
+
+/** A row of Finance → Vendor credits: the credit and the vendor it came from. */
+export type VendorCreditListItem = VendorCredit & {
+  /** Null for a credit whose vendor row is gone. */
+  vendor: { id: string; name: string; slug: string; email: string } | null;
 };
 
 export type VendorCreditDetail = VendorCredit & {

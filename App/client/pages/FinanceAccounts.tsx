@@ -8,14 +8,18 @@ import { Button } from "../components/ui/Button";
 import { Spinner } from "../components/ui/Spinner";
 import { Modal } from "../components/ui/Modal";
 import { Input } from "../components/ui/Input";
+import { ListSearchBar, NoListMatches, useListSearch } from "../components/ui/ListSearch";
 import { Select } from "../components/ui/Select";
 import { FormError } from "../components/ui/FormError";
 import { useBackgroundAction, useDialog } from "../components/ui/Dialog";
 import { Menu, MenuItem, MenuSeparator } from "../components/ui/Menu";
 import { errorMessage } from "../lib/errors";
 import { ACCOUNT_TYPE_MEANING, ACCOUNT_TYPE_ORDER, accountMeaning } from "../lib/ledgerAccounts";
+import { fieldsMatchWords } from "../lib/listSearch";
 import { canWriteFinance } from "../lib/subpages";
 import { FinanceOutletCtx } from "./FinanceLayout";
+
+const NOUN = { one: "account", many: "accounts" };
 
 const TYPE_BADGE: Record<AccountType, string> = {
   asset: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
@@ -34,12 +38,17 @@ const TYPE_BADGE: Record<AccountType, string> = {
  * the auto-post hooks in `services/finance.ts` look them up by code.
  * A read-only Member sees the chart without New account or the row menu,
  * which only edits what the rows already show.
+ *
+ * The search box (`ListSearch`) finds accounts by code, name or type, so
+ * "6100", "rent" and "expense rent" each go straight to the row; the groups
+ * with nothing that matches step aside. The address keeps it as `?q=`.
  */
 export default function FinanceAccounts() {
   const { company } = useOutletContext<FinanceOutletCtx>();
   const canWrite = canWriteFinance(company);
   const background = useBackgroundAction();
   const dialog = useDialog();
+  const search = useListSearch();
   const [accounts, setAccounts] = React.useState<Account[] | null>(null);
   const [editing, setEditing] = React.useState<Account | "new" | null>(null);
 
@@ -109,14 +118,23 @@ export default function FinanceAccounts() {
     });
   }
 
+  const matching = React.useMemo(
+    () =>
+      accounts?.filter((a) =>
+        // The type by its label and its name in the books: Income is `revenue`.
+        fieldsMatchWords([a.code, a.name, ACCOUNT_TYPE_LABEL[a.type], a.type], search.words),
+      ) ?? null,
+    [accounts, search.words],
+  );
+
   // Group by type for accountant-friendly presentation.
   const grouped = React.useMemo(() => {
-    if (!accounts) return null;
+    if (!matching) return null;
     const m = new Map<AccountType, Account[]>();
     for (const t of ACCOUNT_TYPE_ORDER) m.set(t, []);
-    for (const a of accounts) m.get(a.type)?.push(a);
+    for (const a of matching) m.get(a.type)?.push(a);
     return m;
-  }, [accounts]);
+  }, [matching]);
 
   return (
     <div className="page-shell p-4 sm:p-8">
@@ -146,10 +164,25 @@ export default function FinanceAccounts() {
         )}
       </div>
 
+      {accounts && (accounts.length > 0 || search.words.length > 0) && (
+        <ListSearchBar
+          search={search}
+          noun={NOUN}
+          placeholder="Search by code or name"
+          matches={matching?.length ?? 0}
+        />
+      )}
+
       {grouped === null ? (
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
+      ) : matching?.length === 0 && search.words.length > 0 ? (
+        <NoListMatches
+          search={search}
+          noun={NOUN}
+          hint="Search finds accounts by code, by name, or by type — asset, liability, equity, income or expense."
+        />
       ) : (
         <div className="space-y-6">
           {ACCOUNT_TYPE_ORDER.map((type) => {

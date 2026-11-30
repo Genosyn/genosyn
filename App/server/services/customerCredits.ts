@@ -141,6 +141,33 @@ export async function listCustomerCredits(
   });
 }
 
+/** The customer a credit note was issued to, as the register names them. */
+export type CreditCustomerStub = { id: string; name: string; slug: string; email: string };
+
+/**
+ * The register's rows: each credit with what is still open on it and the
+ * customer it was issued to, so Finance → Credit notes can say whose each one
+ * is and be searched by name. `customer` is null for one whose customer row is
+ * gone.
+ */
+export async function creditListRows(companyId: string, credits: CustomerCredit[]) {
+  const ids = [...new Set(credits.map((credit) => credit.customerId))];
+  const customers = ids.length
+    ? await AppDataSource.getRepository(Customer).find({
+        where: { id: In(ids), companyId },
+        select: ["id", "name", "slug", "email"],
+      })
+    : [];
+  const byId = new Map<string, CreditCustomerStub>(
+    customers.map((c) => [c.id, { id: c.id, name: c.name, slug: c.slug, email: c.email }]),
+  );
+  return credits.map((credit) => ({
+    ...credit,
+    openCents: creditOpenCents(credit),
+    customer: byId.get(credit.customerId) ?? null,
+  }));
+}
+
 export async function getCreditLines(creditId: string): Promise<CustomerCreditLine[]> {
   return AppDataSource.getRepository(CustomerCreditLine).find({
     where: { creditId },

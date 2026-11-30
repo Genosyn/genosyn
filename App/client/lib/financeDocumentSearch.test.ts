@@ -154,6 +154,43 @@ describe("matchesFinanceDocument", () => {
     assert.equal(matches("ap@acme.example", orphan), false);
   });
 
+  test("finds a bill by its vendor, or by the vendor's own number for it", () => {
+    const bill: SearchableFinanceDocument = {
+      number: "AWS-BILL-0007",
+      vendorRef: "INV-2026-000451",
+      vendor: { name: "Amazon Web Services" },
+    };
+    assert.equal(matches("amazon", bill), true);
+    assert.equal(matches("web services", bill), true);
+    // The vendor's reference is a number like ours: padded, or not.
+    assert.equal(matches("INV-2026-000451", bill), true);
+    assert.equal(matches("000451", bill), true);
+    assert.equal(matches("451", bill), true);
+    assert.equal(matches("inv-2026-451", bill), true);
+    assert.equal(matches("BILL-7", bill), true);
+    assert.equal(matches("google", bill), false);
+  });
+
+  test("finds a credit by the vendor's email", () => {
+    const credit: SearchableFinanceDocument = {
+      number: "AWS-VC-0001",
+      vendor: { name: "Amazon Web Services", email: "billing@aws.example" },
+    };
+    assert.equal(matches("billing@aws", credit), true);
+    assert.equal(matches("VC-1", credit), true);
+  });
+
+  test("finds a recurring invoice schedule by its name or customer", () => {
+    const schedule: SearchableFinanceDocument = {
+      name: "Monthly retainer",
+      customer: { name: "Acme Corp", email: "ap@acme.example" },
+    };
+    assert.equal(matches("retainer", schedule), true);
+    assert.equal(matches("acme monthly", schedule), true);
+    // A schedule has no number to match.
+    assert.equal(matches("12", schedule), false);
+  });
+
   test("a replaced row is read afresh", () => {
     const before = doc();
     assert.equal(matches("example", before), true);

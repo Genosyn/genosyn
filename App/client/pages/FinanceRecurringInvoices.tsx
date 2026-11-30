@@ -12,6 +12,7 @@ import {
   RecurringRevenueMetrics,
 } from "../lib/api";
 import { errorMessage } from "../lib/errors";
+import { financeDocumentQuery, matchesFinanceDocument } from "../lib/financeDocumentSearch";
 import { newRecurringInvoicePath } from "../lib/recurringInvoiceForm";
 import { describeCron } from "../lib/schedule";
 import { canWriteFinance } from "../lib/subpages";
@@ -20,6 +21,7 @@ import { useLiveRefetch } from "../components/CompanySocket";
 import { Button } from "../components/ui/Button";
 import { Checkbox } from "../components/ui/Checkbox";
 import { FormError } from "../components/ui/FormError";
+import { ListSearchBar, NoListMatches, useListSearch } from "../components/ui/ListSearch";
 import { Spinner } from "../components/ui/Spinner";
 import { ArchiveBulkBar, ArchivedTabLabel, FilterTab } from "../components/finance/ArchiveControls";
 import { RecurringRevenueSummary } from "../components/finance/RecurringRevenueSummary";
@@ -57,6 +59,8 @@ function formatRelative(iso: string | null): string {
 /** Beside the disabled tick box of a schedule that still bills. */
 const STILL_ACTIVE_HINT = "Still billing — pause or end the schedule to archive it";
 
+const NOUN = { one: "schedule", many: "schedules" };
+
 /**
  * Recurring invoices list. Each row is a scheduled template that
  * auto-generates a new `Invoice` on its cron tick. A read-only Member gets
@@ -66,11 +70,17 @@ const STILL_ACTIVE_HINT = "Still billing — pause or end the schedule to archiv
  *
  * While any schedule is active or paused, the list leads with their recurring
  * revenue: ARR and what bills next (`RecurringRevenueSummary`).
+ *
+ * The search box above the tabs (`ListSearch`) finds schedules by name or
+ * customer. It narrows the tab on screen, every tab counts what matches, and
+ * the address keeps it as `?q=`; the revenue figures stay the whole book's.
  */
 export default function FinanceRecurringInvoices() {
   const { company } = useOutletContext<FinanceOutletCtx>();
   const canWrite = canWriteFinance(company);
   const navigate = useNavigate();
+  const search = useListSearch();
+  const query = React.useMemo(() => financeDocumentQuery(search.text), [search.text]);
   const [rows, setRows] = React.useState<RecurringInvoiceListItem[] | null>(null);
   const [subsidiaries, setSubsidiaries] = React.useState<Subsidiary[]>([]);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -132,13 +142,20 @@ export default function FinanceRecurringInvoices() {
   // A renamed customer or a new exchange rate changes the figures, not the list.
   useLiveRefetch(["customer", "currency"], loadMetrics);
 
+  // Every schedule the search keeps, archived ones included: what the tabs
+  // count, and what the tab on screen narrows.
+  const matching = React.useMemo(
+    () => (rows && query ? rows.filter((r) => matchesFinanceDocument(r, query)) : rows),
+    [rows, query],
+  );
+
   const filtered = React.useMemo(() => {
-    if (!rows) return null;
-    if (filter === "archived") return rows.filter((r) => r.archivedAt);
-    const listed = rows.filter((r) => !r.archivedAt);
+    if (!matching) return null;
+    if (filter === "archived") return matching.filter((r) => r.archivedAt);
+    const listed = matching.filter((r) => !r.archivedAt);
     if (filter === "all") return listed;
     return listed.filter((r) => r.status === filter);
-  }, [rows, filter]);
+  }, [matching, filter]);
 
   const counts = React.useMemo(() => {
     const c: Record<StatusFilter, number> = {
@@ -148,7 +165,7 @@ export default function FinanceRecurringInvoices() {
       ended: 0,
       archived: 0,
     };
-    for (const r of rows ?? []) {
+    for (const r of matching ?? []) {
       if (r.archivedAt) {
         c.archived += 1;
         continue;
@@ -157,17 +174,21 @@ export default function FinanceRecurringInvoices() {
       c[r.status] += 1;
     }
     return c;
-  }, [rows]);
-  // With nothing billing or paused, the figures would be a row of zeros.
-  const showRevenue = counts.active + counts.paused > 0;
+  }, [matching]);
+  // With nothing billing or paused, the figures would be a row of zeros. They
+  // are the whole book's, so a search doesn't take them away.
+  const showRevenue = (rows ?? []).some(
+    (r) => !r.archivedAt && (r.status === "active" || r.status === "paused"),
+  );
 
   const shown = React.useMemo(() => filtered ?? [], [filtered]);
   const selection = useArchiveSelection({
     rows: shown,
     canSelect: (r) => filter === "archived" || !recurringInvoiceArchiveBlocker(r),
-    view: filter,
+    // A different search is a different set of rows, as a different tab is.
+    view: `${filter}|${search.key}`,
     bulkUrl: `/api/companies/${company.id}/recurring-invoices/bulk`,
-    noun: { one: "schedule", many: "schedules" },
+    noun: NOUN,
     onChanged: (ids, action) => {
       const archivedAt = action === "archive" ? new Date().toISOString() : null;
       setRows(
@@ -233,7 +254,15 @@ export default function FinanceRecurringInvoices() {
       )}
 
       {/* Held back until the first load, so the figures above can't arrive
-          and push the tabs down. */}
+          and push the search and the tabs down. */}
+      {rows && !loadError && (
+        <ListSearchBar
+          search={search}
+          noun={NOUN}
+          placeholder="Search by name or customer"
+          matches={matching?.length ?? 0}
+        />
+      )}
       {rows && (
         <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
           {FILTERS.map((f) => (
@@ -268,6 +297,13 @@ export default function FinanceRecurringInvoices() {
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
+      ) : filtered.length === 0 && query ? (
+        <NoListMatches
+          search={search}
+          noun={NOUN}
+          elsewhere={matching?.length ?? 0}
+          hint="Search finds schedules by name, or by the customer’s name or email."
+        />
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <Repeat size={28} className="mx-auto text-slate-300 dark:text-slate-600" />
@@ -370,7 +406,16 @@ export default function FinanceRecurringInvoices() {
                         </td>
                       )}
                       <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
-                        {r.name}
+                        {/* The whole row opens the schedule for a pointer; the
+                            name is the link a keyboard and a screen reader
+                            reach, and a middle-click opens in a new tab. */}
+                        <Link
+                          to={`/c/${company.slug}/finance/recurring-invoices/${r.slug}`}
+                          onClick={(event) => event.stopPropagation()}
+                          className="touch-target relative hover:underline"
+                        >
+                          {r.name}
+                        </Link>
                       </td>
                       <td className="px-4 py-3 text-slate-700 dark:text-slate-200">
                         {r.customer?.name ?? "—"}

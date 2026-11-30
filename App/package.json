@@ -55,6 +55,7 @@
     "test:invoice-contact-suggestions": "tsx scripts/test-invoice-contact-suggestions.ts",
     "test:finance-stats": "tsx scripts/test-finance-stats.ts",
     "test:finance-search": "tsx scripts/test-finance-search.ts",
+    "test:list-search": "tsx scripts/test-list-search.ts",
     "test:command-palette": "tsx scripts/test-command-palette.ts",
     "test:resources-ai-access": "tsx scripts/test-resources-ai-access.ts",
     "test:routines-ai-access": "tsx scripts/test-routines-ai-access.ts",

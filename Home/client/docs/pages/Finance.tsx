@@ -75,6 +75,54 @@ export function Finance() {
         <Code>Accounting</Code>, and <Code>Catalog</Code>.
       </P>
 
+      <H2 id="search">Finding a document</H2>
+      <P>
+        The lists of documents, vendors, products and accounts each have a search box at the top,
+        which narrows the list as you type. Every word has to match, in any order, and case and
+        accents don&apos;t matter, so <Code>societe</Code> finds Société Générale. A
+        document&apos;s number matches however you type it: <Code>INV-12</Code>,{" "}
+        <Code>inv12</Code>, <Code>#12</Code> and <Code>0012</Code> all find{" "}
+        <Code>ACME-CORP-INV-0012</Code>. On a list with status tabs the search narrows the tab you
+        are on, and every tab counts what matches, so a match that is void or archived shows in
+        that tab&apos;s count. The address keeps the search (for example <Code>?q=acme</Code>), so
+        a reload or the way back from a document brings it with you, and a link to it opens the
+        list already searched. Each list searches what names its rows:
+      </P>
+      <UL>
+        <LI>
+          <Code>Invoices</Code> and <Code>Estimates</Code> — the number, or the customer&apos;s
+          name or email; an invoice also by the recurring invoice that created it (see{" "}
+          <DocLink to="/docs/finance#invoices-search">Finding an invoice</DocLink>).
+        </LI>
+        <LI>
+          <Code>Bills</Code> — our number, the vendor&apos;s ref (their own number for the bill,
+          shown under their name as <Strong>Their ref</Strong>), or the vendor&apos;s name.
+        </LI>
+        <LI>
+          <Code>Credit notes</Code> and <Code>Vendor credits</Code> — the number, or the
+          customer&apos;s or vendor&apos;s name or email. Each row names who the credit is for.
+        </LI>
+        <LI>
+          <Code>Recurring</Code> — a schedule&apos;s name or its customer. The recurring revenue
+          figures above the list stay the whole book&apos;s.
+        </LI>
+        <LI>
+          <Code>Vendors</Code> — the name, email or tax number; archived vendors while{" "}
+          <Code>Show archived</Code> is ticked.
+        </LI>
+        <LI>
+          <Code>Chart of accounts</Code> — the code, name or type, so <Code>6100</Code>,{" "}
+          <Code>rent</Code> and <Code>expense rent</Code> each find the account.
+        </LI>
+        <LI>
+          <Code>Products</Code> — the name or description.
+        </LI>
+      </UL>
+      <P>
+        Notes, footers and line items aren&apos;t searched: notes are mostly the same payment terms
+        on every document, so a word from them would match nearly all of them.
+      </P>
+
       <H2 id="subsidiaries">Invoice from different legal entities</H2>
       <P>
         Open <Code>Finance → Subsidiaries → Add subsidiary</Code>. An owner or admin enters the
@@ -157,8 +205,8 @@ export function Finance() {
       <P>
         <Code>Finance → Estimates</Code> opens on <Strong>All</Strong>: every estimate you
         haven&apos;t archived, which the other tabs narrow down by status. The search box above
-        the tabs finds estimates by number or by the customer&apos;s name or email, the way{" "}
-        <DocLink to="/docs/finance#invoices-search">invoice search</DocLink> does.
+        the tabs finds estimates by number or by the customer&apos;s name or email — see{" "}
+        <DocLink to="/docs/finance#search">Finding a document</DocLink>.
       </P>
 
       <H3 id="estimates-figures">Estimate figures</H3>
@@ -387,16 +435,10 @@ export function Finance() {
         The search box above the tabs finds invoices by number, by the customer&apos;s name or
         email, or by the name of the{" "}
         <DocLink to="/docs/finance#recurring-invoices">recurring invoice</DocLink> that created
-        them. Every word you type has to match, in any order, and case and accents don&apos;t
-        matter, so <Code>societe</Code> finds Société Générale. A number matches however you type
-        it: <Code>INV-12</Code>, <Code>inv12</Code>, <Code>#12</Code> and <Code>0012</Code> all
-        find <Code>ACME-CORP-INV-0012</Code>. Notes and line items aren&apos;t searched.
-      </P>
-      <P>
-        The search narrows whichever tab or figure you are looking at, and every tab counts what
-        matches, so a match that is void or archived shows in that tab&apos;s count. The address
-        keeps the search (for example <Code>?q=acme</Code>), so a reload or the way back from an
-        invoice brings it with you, and a link to it opens the list already searched.
+        them, the way <DocLink to="/docs/finance#search">every Finance list</DocLink> searches. It
+        narrows a figure&apos;s view as well as a tab: search <Code>acme</Code>, then click{" "}
+        <Strong>Overdue</Strong>, to see which of Acme&apos;s invoices are late. The address keeps
+        both, as in <Code>?q=acme&amp;show=overdue</Code>.
       </P>
 
       <H3 id="invoices-figures">Invoice figures</H3>
@@ -716,7 +758,8 @@ export function Finance() {
         on-account credit can be applied to any of that customer&apos;s invoices in the same
         currency from the <Code>Credit notes</Code> section. An invoice fully cleared by credit
         shows the <Code>Credited</Code> status. Unapply to put the balance back, and void an unused
-        credit memo to reverse it entirely.
+        credit memo to reverse it entirely. <Code>Finance → Credit notes</Code> lists every credit
+        with the customer it was issued to and what is still open on it.
       </P>
 
       <H3 id="refunds-deposits">Refunds, deposits and overpayments</H3>
@@ -1010,8 +1053,9 @@ export function Finance() {
         (an asset — the supplier owes you). Apply it to a bill to reduce what you owe (
         <Code>DR Accounts Payable / CR Vendor Credits</Code>, capped so AP can&apos;t go negative),
         or record a <Code>Refund</Code> when the supplier pays you back in cash (
-        <Code>DR Bank / CR Vendor Credits</Code>). Manage them under <Code>Vendor credits</Code>;
-        unapply, void and reverse work exactly like the customer side.
+        <Code>DR Bank / CR Vendor Credits</Code>). Manage them under <Code>Vendor credits</Code>,
+        which names the vendor each one came from; unapply, void and reverse work exactly like the
+        customer side.
       </P>
 
       <H2 id="ledger">Accounting: the chart of accounts, journal, and reports</H2>

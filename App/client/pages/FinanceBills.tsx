@@ -8,10 +8,13 @@ import {
   displayBillStatus,
   formatMoney,
 } from "../lib/api";
+import { financeDocumentQuery, matchesFinanceDocument } from "../lib/financeDocumentSearch";
 import { canWriteFinance } from "../lib/subpages";
 import { Breadcrumbs } from "../components/AppShell";
 import { useLiveRefetch } from "../components/CompanySocket";
+import { FilterTab } from "../components/finance/ArchiveControls";
 import { Button } from "../components/ui/Button";
+import { ListSearchBar, NoListMatches, useListSearch } from "../components/ui/ListSearch";
 import { Spinner } from "../components/ui/Spinner";
 import { FinanceOutletCtx } from "./FinanceLayout";
 
@@ -35,14 +38,23 @@ const STATUS_BADGE: Record<StatusFilter, string> = {
   void: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300",
 };
 
+const NOUN = { one: "bill", many: "bills" };
+
 /**
  * Bills list. Phase G of the Finance milestone (M19). Mirrors the
  * Invoices list — same status-tab filter, same row layout flipped to
  * "we owe them" framing. A read-only Member gets the list without New bill.
+ *
+ * The search box above the tabs (`ListSearch`) finds bills by our number, the
+ * vendor's ref (their own number for it), or the vendor's name. It narrows the
+ * tab on screen, every tab counts what matches, and the address keeps it as
+ * `?q=`.
  */
 export default function FinanceBills() {
   const { company } = useOutletContext<FinanceOutletCtx>();
   const canWrite = canWriteFinance(company);
+  const search = useListSearch();
+  const query = React.useMemo(() => financeDocumentQuery(search.text), [search.text]);
   const [bills, setBills] = React.useState<BillListItem[] | null>(null);
   const [loadError, setLoadError] = React.useState(false);
   const [filter, setFilter] = React.useState<StatusFilter>("all");
@@ -66,6 +78,8 @@ export default function FinanceBills() {
   }, [reload]);
 
   useLiveRefetch("bill", reload);
+  // A renamed vendor renames the rows that name them.
+  useLiveRefetch("vendor", reload);
 
   async function retry() {
     setRetrying(true);
@@ -76,11 +90,17 @@ export default function FinanceBills() {
     }
   }
 
+  // Every bill the search keeps: what the tabs count, and what the tab narrows.
+  const matching = React.useMemo(
+    () => (bills && query ? bills.filter((b) => matchesFinanceDocument(b, query)) : bills),
+    [bills, query],
+  );
+
   const filtered = React.useMemo(() => {
-    if (!bills) return null;
-    if (filter === "all") return bills;
-    return bills.filter((b) => displayBillStatus(b) === filter);
-  }, [bills, filter]);
+    if (!matching) return null;
+    if (filter === "all") return matching;
+    return matching.filter((b) => displayBillStatus(b) === filter);
+  }, [matching, filter]);
 
   const counts = React.useMemo(() => {
     const c: Record<StatusFilter, number> = {
@@ -91,12 +111,12 @@ export default function FinanceBills() {
       paid: 0,
       void: 0,
     };
-    for (const b of bills ?? []) {
+    for (const b of matching ?? []) {
       c.all += 1;
       c[displayBillStatus(b)] += 1;
     }
     return c;
-  }, [bills]);
+  }, [matching]);
 
   return (
     <div className="page-shell p-4 sm:p-8">
@@ -121,25 +141,24 @@ export default function FinanceBills() {
         )}
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+      {bills && !loadError && (
+        <ListSearchBar
+          search={search}
+          noun={NOUN}
+          placeholder="Search by number or vendor"
+          matches={matching?.length ?? 0}
+        />
+      )}
+
+      <div className="mb-3 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
         {FILTERS.map((f) => (
-          <button
+          <FilterTab
             key={f.key}
+            active={filter === f.key}
+            label={f.label}
+            count={bills ? counts[f.key] : null}
             onClick={() => setFilter(f.key)}
-            className={
-              "rounded-md px-3 py-1.5 text-xs font-medium transition " +
-              (filter === f.key
-                ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300"
-                : "text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800")
-            }
-          >
-            {f.label}
-            {bills && (
-              <span className="ml-1.5 text-[10px] tabular-nums text-slate-400">
-                {counts[f.key]}
-              </span>
-            )}
-          </button>
+          />
         ))}
       </div>
 
@@ -159,6 +178,13 @@ export default function FinanceBills() {
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
+      ) : filtered.length === 0 && query ? (
+        <NoListMatches
+          search={search}
+          noun={NOUN}
+          elsewhere={matching?.length ?? 0}
+          hint="Search finds bills by number, by the vendor’s ref, or by the vendor’s name."
+        />
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center dark:border-slate-700 dark:bg-slate-900">
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -175,7 +201,8 @@ export default function FinanceBills() {
           ) : null}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        // Scrolls sideways on a phone rather than cutting the amounts off.
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <table className="w-full text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
               <tr>
@@ -193,16 +220,21 @@ export default function FinanceBills() {
                 const ds = displayBillStatus(b);
                 return (
                   <tr key={b.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-3 font-mono text-xs">
+                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs">
                       <Link
                         to={`/c/${company.slug}/finance/bills/${b.slug}`}
-                        className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                        className="touch-target relative font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                       >
                         {b.number || "DRAFT"}
                       </Link>
                     </td>
                     <td className="px-4 py-3 text-slate-700 dark:text-slate-200">
                       {b.vendor?.name ?? "—"}
+                      {b.vendorRef && (
+                        <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          Their ref: {b.vendorRef}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span
@@ -214,10 +246,10 @@ export default function FinanceBills() {
                         {ds}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600 dark:text-slate-300">
                       {new Date(b.issueDate).toISOString().slice(0, 10)}
                     </td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-600 dark:text-slate-300">
                       {new Date(b.dueDate).toISOString().slice(0, 10)}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-slate-900 dark:text-slate-100">

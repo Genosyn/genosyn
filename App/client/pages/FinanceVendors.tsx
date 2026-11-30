@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, Vendor } from "../lib/api";
+import { fieldsMatchWords } from "../lib/listSearch";
 import { canWriteFinance } from "../lib/subpages";
 import { Breadcrumbs } from "../components/AppShell";
 import { useLiveRefetch } from "../components/CompanySocket";
@@ -19,6 +20,7 @@ import { Button } from "../components/ui/Button";
 import { Spinner } from "../components/ui/Spinner";
 import { Modal } from "../components/ui/Modal";
 import { Input } from "../components/ui/Input";
+import { ListSearchBar, NoListMatches, useListSearch } from "../components/ui/ListSearch";
 import { Textarea } from "../components/ui/Textarea";
 import { FormError } from "../components/ui/FormError";
 import { useBackgroundAction, useDialog } from "../components/ui/Dialog";
@@ -26,6 +28,8 @@ import { Menu, MenuItem, MenuSeparator } from "../components/ui/Menu";
 import { errorMessage } from "../lib/errors";
 import { FinanceReadOnlyNote } from "@/components/finance/FinanceReadOnly";
 import { FinanceOutletCtx } from "./FinanceLayout";
+
+const NOUN = { one: "vendor", many: "vendors" };
 
 /**
  * Vendors page. Phase G of the Finance milestone (M19). Mirrors the
@@ -37,12 +41,17 @@ import { FinanceOutletCtx } from "./FinanceLayout";
  * A read-only Member can't add, edit, archive, or delete a vendor, but the
  * editor is the only place a vendor's phone, address, and notes show, so
  * they get it as a read-only view instead of losing those details.
+ *
+ * The search box (`ListSearch`) finds vendors by name, email or tax number
+ * among those listed — archived ones too while Show archived is ticked — and
+ * the address keeps it as `?q=`.
  */
 export default function FinanceVendors() {
   const { company } = useOutletContext<FinanceOutletCtx>();
   const canWrite = canWriteFinance(company);
   const background = useBackgroundAction();
   const dialog = useDialog();
+  const search = useListSearch();
   const [vendors, setVendors] = React.useState<Vendor[] | null>(null);
   const [showArchived, setShowArchived] = React.useState(false);
   const [editing, setEditing] = React.useState<Vendor | "new" | null>(null);
@@ -63,6 +72,13 @@ export default function FinanceVendors() {
   }, [reload]);
 
   useLiveRefetch("vendor", reload);
+
+  const visible = React.useMemo(
+    () =>
+      vendors?.filter((v) => fieldsMatchWords([v.name, v.email, v.taxNumber], search.words)) ??
+      null,
+    [vendors, search.words],
+  );
 
   function archive(v: Vendor) {
     const archived = !v.archivedAt;
@@ -148,7 +164,16 @@ export default function FinanceVendors() {
         </div>
       </div>
 
-      {vendors === null ? (
+      {vendors && (vendors.length > 0 || search.words.length > 0) && (
+        <ListSearchBar
+          search={search}
+          noun={NOUN}
+          placeholder="Search by name, email or tax number"
+          matches={visible?.length ?? 0}
+        />
+      )}
+
+      {vendors === null || visible === null ? (
         <div className="flex justify-center p-16">
           <Spinner size={20} />
         </div>
@@ -170,8 +195,19 @@ export default function FinanceVendors() {
             </>
           )}
         </div>
+      ) : visible.length === 0 ? (
+        <NoListMatches
+          search={search}
+          noun={NOUN}
+          hint={
+            showArchived
+              ? "Search finds vendors by name, email or tax number."
+              : "Search finds vendors by name, email or tax number. Archived vendors are left out until you tick Show archived."
+          }
+        />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        // Scrolls sideways on a phone rather than cutting a long email off.
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
           <table className="w-full text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/80 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400">
               <tr>
@@ -182,7 +218,7 @@ export default function FinanceVendors() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {vendors.map((v) => (
+              {visible.map((v) => (
                 <tr key={v.id} className={v.archivedAt ? "opacity-60" : ""}>
                   <td className="px-4 py-3">
                     {/* Opens the vendor: to edit, or read-only for a Member who

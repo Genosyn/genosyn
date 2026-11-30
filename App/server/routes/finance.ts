@@ -84,6 +84,7 @@ import {
   applyCustomerCredit,
   createCreditNoteFromInvoice,
   createDeposit,
+  creditListRows,
   creditOpenCents,
   getCreditLines,
   issueCreditNote,
@@ -115,6 +116,7 @@ import {
   loadVendorRefundById,
   refundVendorCredit,
   unapplyVendorCredit,
+  vendorCreditListRows,
   vendorCreditOpenCents,
   voidVendorCredit,
   voidVendorRefund,
@@ -1884,7 +1886,7 @@ financeRouter.get("/credit-notes", validateQuery(creditListQuerySchema), async (
   const cid = (req.params as Record<string, string>).cid;
   const query = req.query as unknown as z.infer<typeof creditListQuerySchema>;
   const credits = await listCustomerCredits(cid, { customerId: query.customerId });
-  res.json(credits.map((c) => ({ ...c, openCents: creditOpenCents(c) })));
+  res.json(await creditListRows(cid, credits));
 });
 
 financeRouter.get("/credit-notes/:slug", async (req, res) => {
@@ -2162,7 +2164,7 @@ async function serializeVendorCreditDetail(companyId: string, credit: VendorCred
 financeRouter.get("/vendor-credits", async (req, res) => {
   const cid = (req.params as Record<string, string>).cid;
   const credits = await listVendorCredits(cid);
-  res.json(credits.map((c) => ({ ...c, openCents: vendorCreditOpenCents(c) })));
+  res.json(await vendorCreditListRows(cid, credits));
 });
 
 financeRouter.get("/vendor-credits/:slug", async (req, res) => {

@@ -91,6 +91,32 @@ export async function listVendorCredits(companyId: string): Promise<VendorCredit
   });
 }
 
+/** The vendor a credit came from, as the register names them. */
+export type VendorCreditVendorStub = { id: string; name: string; slug: string; email: string };
+
+/**
+ * The register's rows: each credit with what is still open on it and the
+ * vendor it came from, so Finance → Vendor credits can say whose each one is
+ * and be searched by name. `vendor` is null for one whose vendor row is gone.
+ */
+export async function vendorCreditListRows(companyId: string, credits: VendorCredit[]) {
+  const ids = [...new Set(credits.map((credit) => credit.vendorId))];
+  const vendors = ids.length
+    ? await AppDataSource.getRepository(Vendor).find({
+        where: { id: In(ids), companyId },
+        select: ["id", "name", "slug", "email"],
+      })
+    : [];
+  const byId = new Map<string, VendorCreditVendorStub>(
+    vendors.map((v) => [v.id, { id: v.id, name: v.name, slug: v.slug, email: v.email }]),
+  );
+  return credits.map((credit) => ({
+    ...credit,
+    openCents: vendorCreditOpenCents(credit),
+    vendor: byId.get(credit.vendorId) ?? null,
+  }));
+}
+
 export async function getVendorCreditLines(creditId: string): Promise<VendorCreditLine[]> {
   return AppDataSource.getRepository(VendorCreditLine).find({
     where: { creditId },
