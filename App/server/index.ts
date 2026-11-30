@@ -15,6 +15,7 @@ import { startModelWaits } from "./services/modelWaits.js";
 import { bootStanddowns } from "./services/standdowns.js";
 import { bootBackups } from "./services/backups.js";
 import { bootBackupVerification } from "./services/backupVerification.js";
+import { bootBackupCopyRetry } from "./services/backupCopyRetry.js";
 import { bootPipelineCron } from "./services/pipelines/index.js";
 import { bootContextWindowRefresh } from "./services/agent/contextWindowRefresh.js";
 import { bootRecurringInvoices } from "./services/recurringInvoices.js";
@@ -180,6 +181,9 @@ async function main() {
   await bootBackups();
   // Daily verification that every backup the schedule promised is really there.
   bootBackupVerification();
+  // Off-box copies that failed — a NAS rebooting, a VPN logged out — are tried
+  // again hourly, then less often, until the newest backup gets there.
+  bootBackupCopyRetry();
   await bootPipelineCron();
   await bootRecurringInvoices();
   // A provider's context window moves when an operator re-launches their server

@@ -342,6 +342,22 @@ describe("SMB delivery", () => {
     );
   });
 
+  test("says a NAS that never answers can't be reached, not that the share refused", () => {
+    // smbclient 4.17 when nothing answers at the address: here a NAS behind a
+    // VPN that had logged out on the server.
+    const unreachable = Object.assign(new Error("Command failed"), {
+      stdout: "do_connect: Connection to 100.64.0.7 failed (Error NT_STATUS_IO_TIMEOUT)\n",
+    });
+    assert.equal(
+      smbErrorMessage(unreachable, { ...nas, host: "100.64.0.7" }),
+      "Couldn't reach 100.64.0.7 on the network — check that it is on, and if this server reaches it over a VPN, that the VPN is connected here",
+    );
+    const refused = Object.assign(new Error("Command failed"), {
+      stdout: "do_connect: Connection to nas.tail failed (Error NT_STATUS_CONNECTION_REFUSED)\n",
+    });
+    assert.match(smbErrorMessage(refused, nas), /^nas.tail refused the connection/);
+  });
+
   test("says when the share is full", () => {
     const full = Object.assign(new Error("Command failed"), {
       stderr: "cli_push returned NT_STATUS_DISK_FULL\n",

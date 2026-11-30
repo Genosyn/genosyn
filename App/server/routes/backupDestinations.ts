@@ -11,6 +11,7 @@ import {
   updateDestination,
   DestinationInput,
 } from "../services/backupDestinations.js";
+import { plannedCopyRetries } from "../services/backupCopyRetry.js";
 import { config } from "../../config.js";
 
 /**
@@ -138,7 +139,8 @@ const updateSchema = z.object({
 
 backupDestinationsRouter.get("/", async (_req, res) => {
   const rows = await listDestinations();
-  res.json(rows.map(serializeDestination));
+  const retries = await plannedCopyRetries();
+  res.json(rows.map((row) => serializeDestination(row, retries.get(row.id) ?? null)));
 });
 
 backupDestinationsRouter.post("/", validateBody(createSchema), async (req, res, next) => {

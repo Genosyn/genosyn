@@ -186,7 +186,7 @@ function RetentionForm({
         onChange={(enabled, days) =>
           setDraft({ ...draft, retentionEnabled: enabled, retentionDays: days })
         }
-        note="Checked every hour and after every backup. The newest backup is always kept, however old, and backups you uploaded are never deleted."
+        note="Checked every hour, and before and after every backup. The newest backup is always kept, however old, and backups you uploaded are never deleted."
       />
       <RetentionPolicy
         title="On off-box destinations"

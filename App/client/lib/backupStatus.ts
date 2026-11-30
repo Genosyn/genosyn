@@ -239,6 +239,15 @@ const DESTINATION_REASONS: Array<[RegExp, string]> = [
     /\bENOENT\b|no such file or directory/i,
     "The destination's folder isn't there. If it is a mounted share, is it still mounted?",
   ],
+  // smbclient's own words when no session could be opened at all.
+  [
+    /do_connect: Connection to .* failed \(Error NT_STATUS_CONNECTION_REFUSED\)/,
+    "The destination refused the connection. Check its host and port.",
+  ],
+  [
+    /do_connect: Connection to .* failed/,
+    "The destination couldn't be reached on the network. If this server reaches it over a VPN, check that the VPN is connected here.",
+  ],
   [/NT_STATUS_[A-Z_]+/, "The SMB share refused the request."],
 ];
 
@@ -553,10 +562,13 @@ export function destinationHealth(
     ? `the last copy arrived ${formatAge(dest.lastSyncedAt, now)}`
     : "no copy has arrived yet";
   if (dest.failingSince) {
+    const retry = dest.nextRetryAt
+      ? `Genosyn will try again on its own ${formatWhenInline(dest.nextRetryAt, now, opts)}.`
+      : null;
     return {
       tone: "error",
       label: `Copies failing since ${formatWhenInline(dest.failingSince, now, opts)}`,
-      detail: [reason ? asSentence(reason.text) : null, asSentence(capitalize(lastCopy))]
+      detail: [reason ? asSentence(reason.text) : null, asSentence(capitalize(lastCopy)), retry]
         .filter(Boolean)
         .join(" "),
       technical: reason?.technical ?? null,
