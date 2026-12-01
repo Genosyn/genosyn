@@ -11,6 +11,7 @@ import { BaseTable } from "../../db/entities/BaseTable.js";
 import { Contact } from "../../db/entities/Contact.js";
 import { Company } from "../../db/entities/Company.js";
 import { Customer } from "../../db/entities/Customer.js";
+import { AccountFact } from "../../db/entities/AccountFact.js";
 import { CustomerContact } from "../../db/entities/CustomerContact.js";
 import { CustomerContract } from "../../db/entities/CustomerContract.js";
 import { CustomerCredit } from "../../db/entities/CustomerCredit.js";
@@ -2068,6 +2069,8 @@ async function accountDependencyCount(
       where: { companyId, customerId: resourceId },
     }),
     manager.count(SignalEvent, { where: { companyId, customerId: resourceId } }),
+    // What someone has since recorded about the account is not the import's to undo.
+    manager.count(AccountFact, { where: { companyId, customerId: resourceId } }),
   ]);
   return counts.reduce((total, count) => total + count, 0);
 }

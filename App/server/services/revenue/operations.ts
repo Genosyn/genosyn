@@ -12,6 +12,7 @@ import { CustomerContact } from "../../db/entities/CustomerContact.js";
 import { CustomerContract } from "../../db/entities/CustomerContract.js";
 import { CustomerCredit } from "../../db/entities/CustomerCredit.js";
 import { CustomerChannel } from "../../db/entities/CustomerChannel.js";
+import { AccountFact } from "../../db/entities/AccountFact.js";
 import { Deal } from "../../db/entities/Deal.js";
 import { DealContact } from "../../db/entities/DealContact.js";
 import { DealHistoryEvent } from "../../db/entities/DealHistoryEvent.js";
@@ -65,6 +66,7 @@ type EntityRow = ObjectLiteral & {
 
 const OPERATION_ENTITIES: Record<string, EntityTarget<ObjectLiteral>> = {
   account: Customer,
+  account_fact: AccountFact,
   customer: Customer,
   contact: Contact,
   deal: Deal,

@@ -8,6 +8,7 @@ import { Account } from "../db/entities/Account.js";
 import { BankFeed, BankFeedKind } from "../db/entities/BankFeed.js";
 import { BankTransaction } from "../db/entities/BankTransaction.js";
 import { Customer } from "../db/entities/Customer.js";
+import { AccountFact } from "../db/entities/AccountFact.js";
 import { Contact } from "../db/entities/Contact.js";
 import { Deal } from "../db/entities/Deal.js";
 import { Meeting } from "../db/entities/Meeting.js";
@@ -783,6 +784,7 @@ financeRouter.delete("/customers/:slug", async (req, res) => {
     signatureEnvelopeCount,
     customerChannelCount,
     meetingCount,
+    accountFactCount,
   ] = await Promise.all([
     AppDataSource.getRepository(Invoice).count({ where: { companyId: cid, customerId: c.id } }),
     AppDataSource.getRepository(Contact).count({ where: { companyId: cid, customerId: c.id } }),
@@ -801,6 +803,7 @@ financeRouter.delete("/customers/:slug", async (req, res) => {
     }),
     countCustomerChannelsForCustomer(cid, c.id),
     AppDataSource.getRepository(Meeting).count({ where: { companyId: cid, customerId: c.id } }),
+    AppDataSource.getRepository(AccountFact).count({ where: { companyId: cid, customerId: c.id } }),
   ]);
   if (
     invoiceCount +
@@ -811,7 +814,8 @@ financeRouter.delete("/customers/:slug", async (req, res) => {
       contractCount +
       signatureEnvelopeCount +
       customerChannelCount +
-      meetingCount >
+      meetingCount +
+      accountFactCount >
     0
   ) {
     return res.status(409).json({

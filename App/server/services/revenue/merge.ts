@@ -5,6 +5,7 @@ import { Contact } from "../../db/entities/Contact.js";
 import { Customer } from "../../db/entities/Customer.js";
 import { CustomerContact } from "../../db/entities/CustomerContact.js";
 import { CustomerContract } from "../../db/entities/CustomerContract.js";
+import { AccountFact } from "../../db/entities/AccountFact.js";
 import { CustomerCredit } from "../../db/entities/CustomerCredit.js";
 import { CustomerChannel } from "../../db/entities/CustomerChannel.js";
 import { Deal } from "../../db/entities/Deal.js";
@@ -1551,6 +1552,8 @@ async function applyRelationships(
     await move(CustomerChannel, "customer_channel", "customerId");
     // Attendees create accounts, so a duplicate often holds nothing but meetings.
     await move(Meeting, "meeting", "customerId");
+    // What the company knew about the duplicate is now known about the survivor.
+    await move(AccountFact, "account_fact", "customerId");
     await mergeFirmographicLookups(manager, rows, companyId, sourceId, targetId);
   } else if (type === "contact") {
     await move(Activity, "activity", "contactId");

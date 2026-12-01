@@ -221,6 +221,7 @@ import { RoutineFolder } from "../db/entities/RoutineFolder.js";
 import { EmployeeRoutineGrant } from "../db/entities/EmployeeRoutineGrant.js";
 import { Goal } from "../db/entities/Goal.js";
 import { RunLesson } from "../db/entities/RunLesson.js";
+import { AccountFact } from "../db/entities/AccountFact.js";
 import { RevisionProposal } from "../db/entities/RevisionProposal.js";
 import { DecisionPolicy } from "../db/entities/DecisionPolicy.js";
 import { AutonomyWaiver } from "../db/entities/AutonomyWaiver.js";
@@ -717,6 +718,7 @@ export async function deleteCompanyCascade(args: {
     await m.delete(EmployeeRoutineGrant, { companyId });
     await m.delete(Goal, { companyId });
     await m.delete(RunLesson, { companyId });
+    await m.delete(AccountFact, { companyId });
     await m.delete(RevisionProposal, { companyId });
     await m.delete(DecisionPolicy, { companyId });
     await m.delete(AutonomyWaiver, { companyId });

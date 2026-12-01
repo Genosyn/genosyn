@@ -29,6 +29,8 @@ import { clearDecisionActivityCache, relatedActivityHoldNote } from "./decisionR
 import type { DecisionScreenOutcome, screenDecision } from "./decisionScreening.js";
 import { cancelDecision, decideDecision, getDecision } from "./decisions.js";
 import { composeRevenueContext } from "./revenue/grants.js";
+import { mergeRevenueAccounts } from "./revenue/accounts.js";
+import { rollbackRevenueOperation } from "./revenue/operations.js";
 
 /**
  * What the company knows about a customer is kept on the customer, dated and
@@ -333,4 +335,24 @@ test("the card shows the account's facts to the person answering", async () => {
   assert.equal(sheet?.account, "Bigburger Inc.");
   assert.equal(sheet?.facts[0]?.afterAsked, true, "recorded after the question was asked");
   assert.equal(card?.relatedActivity?.attention, true);
+});
+
+test("merging a duplicate account brings its facts to the survivor, and undo takes them back", async () => {
+  const duplicate = await insert(Customer, {
+    companyId: company.id,
+    name: "Bigburger (old)",
+    slug: "bigburger-old",
+    accountStatus: "prospect",
+  });
+  await recordAccountFact(fact({ customerId: duplicate.id, subject: "Renewal date" }));
+  const merged = await mergeRevenueAccounts(company.id, duplicate.id, buyer.id, duplicate.name, {
+    userId: owner.id,
+  });
+  assert.deepEqual(
+    (await listAccountFacts(company.id, buyer.id)).map((row) => row.subject),
+    ["Renewal date"],
+  );
+  await rollbackRevenueOperation(company.id, merged.operationId!);
+  assert.equal((await listAccountFacts(company.id, buyer.id)).length, 0);
+  assert.equal((await listAccountFacts(company.id, duplicate.id)).length, 1);
 });
