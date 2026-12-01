@@ -21,6 +21,11 @@ import {
   decisionSummarySchema,
   humanDecisionReasonSchema,
 } from "./humanDecisionGuidance.js";
+import {
+  relatedActivityForQuestion,
+  type DecisionRelatedActivity,
+} from "./decisionRelatedActivity.js";
+import { employeeReadableMailboxIds } from "./mail/relatedActivity.js";
 
 /**
  * The one door an AI Employee's question comes through on its way to the
@@ -37,6 +42,14 @@ import {
  *     employee's own questions still waiting, or that would take it past
  *     the few it may hold at once, is refused with what to do instead
  *     (`decisionDuplicates.ts`). No row, no screen, no model call.
+ *  3b. **Is it still open?** When the caller asks for it (`request_decision`
+ *     does on a first ask), mail that can settle it — an e-signature notice,
+ *     or a thread where the company itself wrote last, with the people the
+ *     question names — holds it once and is handed to the employee to read
+ *     (`decisionRelatedActivity.ts`). An answer sent from another thread or a
+ *     contract already signed is the commonest way a question reaches the
+ *     stack already settled. Asking again with the activity checked goes on
+ *     to step 4. No row, no model call.
  *  4. **Does it belong?** The company's instructions screen it
  *     (`decisionScreening.ts`). Kept off: nothing is created, the employee is
  *     told why and what to do instead, and the outcome is recorded where
@@ -123,6 +136,12 @@ export type RaiseDecisionParams = {
   conversationId?: string | null;
   mailThreadId?: string | null;
   automaticContinuation?: boolean;
+  /**
+   * Hold the question once when the asking employee's mailboxes show recent
+   * activity with the people it names (step 3b). `request_decision` sets it
+   * unless the employee says it already checked.
+   */
+  checkRelatedActivity?: boolean;
 };
 
 export type RaiseDecisionResult =
@@ -151,11 +170,44 @@ export type RaiseDecisionResult =
       waiting: WaitingDecision[];
       limit: number;
     }
+  | {
+      /** Recent mail with the people it names; read it, then ask again if it still stands. */
+      outcome: "check_related_activity";
+      title: string;
+      activity: DecisionRelatedActivity;
+    }
   | { outcome: "stack_off" };
 
 export type RaiseDecisionDependencies = {
   screen?: typeof screenDecision;
+  relatedActivity?: (args: {
+    companyId: string;
+    employeeId: string;
+    params: RaiseDecisionParams;
+  }) => Promise<DecisionRelatedActivity | null>;
 };
+
+/** Step 3b's lookup, in the asking employee's own mailboxes. */
+async function questionActivity(args: {
+  companyId: string;
+  employeeId: string;
+  params: RaiseDecisionParams;
+}): Promise<DecisionRelatedActivity | null> {
+  const accountIds = await employeeReadableMailboxIds(args.companyId, args.employeeId);
+  if (accountIds.length === 0) return null;
+  return relatedActivityForQuestion({
+    companyId: args.companyId,
+    accountIds,
+    text: {
+      title: args.params.title,
+      summary: args.params.summary,
+      recommendation: args.params.recommendation,
+      body: [args.params.humanDecisionReason, args.params.body ?? ""].join("\n"),
+      options: args.params.options,
+    },
+    mailThreadId: args.params.mailThreadId,
+  });
+}
 
 /** The question as it would be stacked, which is what the screen reads. */
 function screenQuestion(params: RaiseDecisionParams, options: DecisionOption[]): {
@@ -270,6 +322,16 @@ export async function raiseDecision(
   };
   const refusedBefore = await checkWaiting();
   if (refusedBefore) return refusedBefore;
+
+  if (params.checkRelatedActivity) {
+    // Evidence only: a failed lookup never stands between a question and a person.
+    const activity = await (dependencies.relatedActivity ?? questionActivity)({
+      companyId: params.companyId,
+      employeeId: employee.id,
+      params,
+    }).catch(() => null);
+    if (activity) return { outcome: "check_related_activity", title, activity };
+  }
 
   const screen = await (dependencies.screen ?? screenDecision)({
     employee,

@@ -739,6 +739,21 @@ for a review — each under its own row's rules, with a changed review skipped.
 Never add a bulk answer, Send now or Approve & start: each is a gate a person
 passes one row at a time.
 
+**Mail with the same people is evidence, never authority.** A thread read,
+`find_signature_notices`, a Decision's intake and its card all put the
+mailbox's newest activity with the people involved in front of the reader:
+newer threads, our own replies, drafts a later send overtook, and e-signature
+notices read as statuses (`services/mail/relatedActivity.ts`,
+`services/mail/esignNotices.ts`, `services/decisionRelatedActivity.ts`). People
+are found by address and domain through `mail_message_addresses`, within the
+reader's mailbox Grants, and every lookup is bounded and fails open. None of it
+answers, cancels or hides a Decision, sends mail or changes a record: a notice's
+`From:` can be forged, so a person or the asking employee acts on it. The
+intake holds a first ask only for evidence that can settle it (a notice, or a
+thread where the company wrote last), once, without a model call; an AI
+Employee's channel post that repeats its own from the past week is refused the
+same way (`services/channelRepeats.ts`). Do not let this evidence act on its own.
+
 **A mailbox's AI analysis instructions act; its suggested buttons do not.** The
 AI Employee that reads each newly-arrived email (`services/mail/analysis.ts`)
 proposes one-click buttons that run only when a Member presses them, with that

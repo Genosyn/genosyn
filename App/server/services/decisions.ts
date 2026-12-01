@@ -22,6 +22,11 @@ import { createNotifications, markEntityNotificationsRead } from "./notification
 import { emitResourceChange } from "./resourceEvents.js";
 import { withHumanDecisionReason } from "./humanDecisionGuidance.js";
 import { DecisionStackOffError, isDecisionStackEnabled } from "./decisionStackSettings.js";
+import {
+  relatedActivityForDecision,
+  type DecisionRelatedActivity,
+} from "./decisionRelatedActivity.js";
+import { companyMailboxIds, loadCompanySelf } from "./mail/relatedActivity.js";
 import { toSlug } from "../lib/slug.js";
 import {
   DECISION_RECOMMENDATION_MAX,
@@ -126,6 +131,14 @@ export type DecisionDTO = {
   snoozedUntil: string | null;
   /** Always null. Retained in the response shape for compatibility with older clients. */
   expiresAt: string | null;
+  /**
+   * On a pending Decision: the company mailbox's newest activity with the
+   * people it names — e-signature envelopes and threads, each marked if it
+   * happened after the question was asked (`decisionRelatedActivity.ts`).
+   * Evidence for whoever answers; it never answers anything. Null when there
+   * is none, and on answered rows.
+   */
+  relatedActivity: DecisionRelatedActivity | null;
   createdAt: string;
   employee: { id: string; name: string; slug: string; avatarKey: string | null } | null;
   assignee: { id: string; name: string } | null;
@@ -305,6 +318,7 @@ export function serializeDecision(
     snoozedUntil: decision.snoozedUntil?.toISOString() ?? null,
     // Older rows may still carry a retired deadline. Never present it as live policy.
     expiresAt: null,
+    relatedActivity: null,
     createdAt: decision.createdAt.toISOString(),
     employee: employee
       ? {
@@ -395,7 +409,8 @@ export async function hydrateDecisions(rows: Decision[]): Promise<DecisionDTO[]>
     AIEmployee,
     ids([...routineById.values()].map((r) => r.employeeId)),
   );
-  return rows.map((row) =>
+  const activityById = await pendingRelatedActivity(rows);
+  const dtos = rows.map((row) =>
     serializeDecision(row, {
       employee: employeeById.get(row.employeeId) ?? null,
       assignee: row.assigneeUserId ? (userById.get(row.assigneeUserId) ?? null) : null,
@@ -415,6 +430,43 @@ export async function hydrateDecisions(rows: Decision[]): Promise<DecisionDTO[]>
         : null,
     }),
   );
+  return dtos.map((dto) =>
+    activityById.has(dto.id) ? { ...dto, relatedActivity: activityById.get(dto.id) ?? null } : dto,
+  );
+}
+
+/** Pending rows whose activity is looked up per read; the stack rarely holds more. */
+const RELATED_ACTIVITY_MAX_ROWS = 20;
+
+/**
+ * The mailbox evidence beside each pending Decision, read by a Member — who
+ * reads the company's mail anyway, so every mailbox counts. A failed lookup is
+ * an empty one: evidence never stands between a person and the question.
+ */
+async function pendingRelatedActivity(
+  rows: Decision[],
+): Promise<Map<string, DecisionRelatedActivity | null>> {
+  const found = new Map<string, DecisionRelatedActivity | null>();
+  const pending = rows.filter((row) => row.status === "pending").slice(0, RELATED_ACTIVITY_MAX_ROWS);
+  const companies = [...new Set(pending.map((row) => row.companyId))];
+  for (const companyId of companies) {
+    try {
+      const [accountIds, self] = await Promise.all([
+        companyMailboxIds(companyId),
+        loadCompanySelf(companyId),
+      ]);
+      if (accountIds.length === 0) continue;
+      for (const row of pending.filter((candidate) => candidate.companyId === companyId)) {
+        found.set(
+          row.id,
+          await relatedActivityForDecision(row, { accountIds, self }).catch(() => null),
+        );
+      }
+    } catch {
+      // No evidence this time; the question itself is unaffected.
+    }
+  }
+  return found;
 }
 
 /** Resolve a linked Decision even after it leaves the bounded stack listing. */

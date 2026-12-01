@@ -866,6 +866,80 @@ try {
   );
 
   await check(
+    "mail with the people a Decision names: one amber line, and Details lists it with links into Mail",
+    async () => {
+      const activity: NonNullable<Decision["relatedActivity"]> = {
+        parties: ["acme.example"],
+        signatures: [
+          {
+            provider: "docusign",
+            providerLabel: "DocuSign",
+            document: "Acme renewal order form",
+            status: "completed",
+            statusLabel: "completed: every party signed",
+            at: hoursAgo(30),
+            parties: ["legal@acme.example"],
+            onBehalfOf: "Dana Gwin",
+            threadId: "thread-signed",
+            accountId: "mailbox",
+            afterAsked: false,
+          },
+        ],
+        threads: [
+          {
+            threadId: "thread-reply",
+            accountId: "mailbox",
+            subject: "Re: Renewal terms",
+            lastMessageAt: hoursAgo(2),
+            messageCount: 5,
+            lastFrom: { name: "Morgan Lee", address: "morgan@example.test", side: "us" },
+            snippet: "Signed and sent back.",
+            afterAsked: true,
+          },
+        ],
+        attention: true,
+      };
+      for (const variant of [
+        { scheme: "light" as const, width: 1280, name: "activity-desktop" },
+        { scheme: "dark" as const, width: 1280, name: "activity-dark" },
+        { scheme: "light" as const, width: 375, name: "activity-phone" },
+      ]) {
+        const { page } = await open({
+          rows: [decision({ relatedActivity: activity })],
+          scheme: variant.scheme,
+          width: variant.width,
+        });
+        const card = row(page, ID.contract);
+        await card.waitFor();
+        const line = card.locator("[data-decision-activity]");
+        assert.equal(
+          await line.innerText(),
+          "DocuSign: “Acme renewal order form” completed: every party signed, 1d ago. Check before answering",
+        );
+        await button(card, "Check before answering").click();
+        await card.getByText("Mail with these people", { exact: true }).waitFor();
+        const list = card.locator("[data-decision-activity-list]");
+        assert.equal(
+          await list
+            .getByRole("link", { name: "DocuSign: “Acme renewal order form”" })
+            .getAttribute("href"),
+          "/c/acme/mail/t/thread-signed?account=mailbox",
+        );
+        await list.getByRole("link", { name: "Re: Renewal terms" }).waitFor();
+        await list.getByText(/your company replied .* · since asked/).waitFor();
+        await noSidewaysScroll(page, variant.name);
+        await shot(page, variant.name);
+        await page.close();
+      }
+      // A row with nothing to say about the mailbox says nothing.
+      const { page } = await open({ rows: [decision()] });
+      await row(page, ID.contract).waitFor();
+      assert.equal(await page.locator("[data-decision-activity]").count(), 0);
+      await page.close();
+    },
+  );
+
+  await check(
     "an older Decision reads its line from the first sentence of its reason and recommends its marked option",
     async () => {
       const { page } = await open({ rows: [legacyDecision()] });

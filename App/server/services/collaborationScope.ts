@@ -96,6 +96,7 @@ export const COLLABORATION_READ_TOOLS = [
   "search_mail",
   "get_mail_thread",
   "get_mail_message",
+  "find_signature_notices",
   "list_meetings",
   "list_scheduling_calendars",
   "check_calendar_availability",

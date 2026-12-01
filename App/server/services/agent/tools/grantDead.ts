@@ -123,6 +123,7 @@ const MAIL_TOOL_ACCESS: Record<string, MailAccessLevel> = {
   search_mail: "read",
   get_mail_thread: "read",
   get_mail_message: "read",
+  find_signature_notices: "read",
   read_mail_attachment: "read",
   request_mail_review: "draft",
   revise_mail_review: "draft",

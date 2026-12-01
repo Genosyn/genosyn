@@ -47,15 +47,19 @@ export function renderMemoryBlock(items: EmployeeMemory[]): string {
     "",
   );
   let bytes = 0;
+  let rendered = 0;
   for (const item of items) {
     const entry = renderMemoryItem(item);
     if (bytes + entry.length > MEMORY_MAX_BYTES) {
+      // Counted from the items rendered, not from `lines`, which also holds
+      // the heading and the preamble.
       lines.push(
-        `\n_…${items.length - lines.length} more memory items omitted to keep the prompt bounded. Use the memory tools if you need them._`,
+        `\n_…${items.length - rendered} more memory items omitted to keep the prompt bounded. Use the memory tools if you need them._`,
       );
       break;
     }
     bytes += entry.length;
+    rendered++;
     lines.push(entry);
   }
   return lines.join("\n");

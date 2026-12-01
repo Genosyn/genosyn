@@ -3,6 +3,7 @@ import {
   Code,
   DocLink,
   H2,
+  H3,
   KeyList,
   LI,
   OL,
@@ -123,6 +124,33 @@ export function Employees() {
           },
         ]}
       />
+
+      <H3 id="checking-before-reporting">Checking before it reports</H3>
+      <P>
+        Every AI Employee&apos;s briefing tells it to check a status at the source before reporting
+        it or asking a person to act. Its own notes, earlier posts and staged drafts describe the
+        past, and the newer source wins. People act outside Genosyn, so an employee looks for that
+        too:
+      </P>
+      <UL>
+        <LI>a reply sent from someone&apos;s own mail client, often in another thread;</LI>
+        <LI>a contract signed through DocuSign or another e-signature service;</LI>
+        <LI>a meeting that already took place.</LI>
+      </UL>
+      <P>
+        Reading an email thread shows{" "}
+        <DocLink to="/docs/email#related-activity">what happened elsewhere with the same people</DocLink>,
+        and <DocLink to="/docs/email#signature-notices">e-signature notices</DocLink> read as
+        statuses. A short reply that gives exactly what was asked, such as a name, a title and an
+        address, counts as the answer. An employee withdraws a Decision once the world has settled
+        it.
+      </P>
+      <P>
+        How well an employee does this depends on its AI Model. A small open model can lose track
+        across a long Run, and a larger model follows the evidence more reliably. For an employee
+        that writes to customers or raises Decisions, pick the strongest model you can afford in{" "}
+        <DocLink to="/docs/models">AI Models</DocLink>.
+      </P>
 
       <H2 id="lifecycle">Lifecycle</H2>
       <OL>

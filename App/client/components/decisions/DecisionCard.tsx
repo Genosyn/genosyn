@@ -18,6 +18,7 @@ import { FormError } from "@/components/ui/FormError";
 import { Menu, MenuHeader, MenuItem } from "@/components/ui/Menu";
 import { clsx } from "@/components/ui/clsx";
 import { DecisionDetails } from "@/components/decisions/DecisionDetails";
+import { DecisionActivityNotice } from "@/components/decisions/DecisionActivity";
 import { DecisionDiscussButton } from "@/components/decisions/DecisionDiscussButton";
 import { DecisionDiscussion } from "@/components/decisions/DecisionDiscussion";
 import {
@@ -243,6 +244,11 @@ export function DecisionCard({
             </span>
           </p>
         )}
+
+        <DecisionActivityNotice
+          activity={decision.relatedActivity}
+          onShow={() => setDetailsOpen(true)}
+        />
 
         {detailsOpen && <DecisionDetails id={detailsId} company={company} decision={decision} />}
 

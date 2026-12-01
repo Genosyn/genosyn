@@ -48,7 +48,7 @@ export function Decisions() {
       <P>
         Routine research, reply wording, duplicate checks, recordkeeping and factual customer
         updates never need a Decision. Employees inspect their sources and choose a conservative,
-        reversible default when the stakes are low. Beyond that, every new question passes four
+        reversible default when the stakes are low. Beyond that, every new question passes five
         checks before it reaches you:
       </P>
       <UL>
@@ -65,6 +65,15 @@ export function Decisions() {
           <Strong>3 questions</Strong> waiting at once, snoozed ones included. A fourth is refused
           until one is answered, dismissed, or retracted by the employee, which keeps working within
           its own authority meanwhile.
+        </LI>
+        <LI>
+          <Strong>Still open.</Strong> A question often reaches the stack already settled: an
+          answer was sent from another thread, or the contract was signed through DocuSign. So when
+          the asking employee&apos;s mailboxes hold recent mail with the people the question names,
+          the first ask is held, and the employee is shown that mail first. That means e-signature
+          notices, and threads with those people from the last 30 days. If the question still
+          stands, the employee asks again and says what it checked. No model is called and nobody is
+          paged.
         </LI>
         <LI>
           <Strong>Your instructions.</Strong> The company&apos;s{" "}
@@ -101,6 +110,17 @@ export function Decisions() {
         and <Strong>Asked from</Strong> with links to the Routine and Run, email thread or chat.
         Rows asked before Genosyn kept a one-line summary show the first sentence of the stated
         reason instead, and recommend the option the employee marked.
+      </P>
+      <P>
+        A waiting Decision also looks at the company mailbox for the people it names: the
+        addresses in its text, and its email thread&apos;s outside people. If an e-signature envelope
+        with them has completed, been declined or been voided, or if mail with them arrived after the
+        question was asked, an amber line under the recommendation says so, with{" "}
+        <Strong>Check before answering</Strong>. <Strong>Details</Strong> then lists it all under{" "}
+        <Strong>Mail with these people</Strong>, with links into Mail. This is evidence, not an
+        answer. The question stays until you answer or dismiss it. The asking employee reads the
+        same evidence with <Code>get_decision</Code>, as far as its own mailbox Grants reach, and
+        withdraws a question the world has settled.
       </P>
       <P>
         When several emails are waiting they gather under one heading, such as{" "}

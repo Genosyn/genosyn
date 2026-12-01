@@ -239,7 +239,13 @@ const SINGLE_RESIDENT_TOOL_CHARS_MAX = 2_000;
 // reads it. The Repositories briefing names it, and a search for "pull the latest
 // code" that missed it would leave the employee reading a stale checkout. 1,360
 // characters remain at the minimum result cap.
-const DOMAIN_FOOTER_CHARS_MAX = 6_640;
+// Raised to 6,660 for `find_signature_notices`, one name in the existing `mail`
+// domain (23 characters). Whether a contract was signed lives in the e-signature
+// service's notices, which never name the customer, so a search for "was it signed"
+// or "docusign" that missed this tool left employees asking people to countersign
+// documents already complete. Every briefing names it. 1,340 characters remain at
+// the minimum result cap.
+const DOMAIN_FOOTER_CHARS_MAX = 6_660;
 
 function size(tools: { name: string; description: string; inputSchema: unknown }[]): number {
   return JSON.stringify(

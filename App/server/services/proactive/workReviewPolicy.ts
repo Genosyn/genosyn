@@ -98,6 +98,7 @@ export const PROACTIVE_REVIEW_TOOLS = [
   "search_mail",
   "get_mail_thread",
   "get_mail_message",
+  "find_signature_notices",
   "list_meetings",
   "get_meeting",
   "get_meeting_transcript",

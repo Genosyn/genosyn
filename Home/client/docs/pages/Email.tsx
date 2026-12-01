@@ -974,6 +974,48 @@ export function Email() {
         <Code>gmail_get_message</Code> use the same compact body view by default, with explicit
         native Gmail formats still available.
       </P>
+
+      <H3 id="related-activity">What happened elsewhere with the same people</H3>
+      <P>
+        People rarely keep their work in one thread. Someone answers from their own mail client on a
+        new thread, the other side sends a DocuSign, a reseller mails the signed copy under another
+        subject. So the first page of <Code>get_mail_thread</Code> also carries{" "}
+        <Code>relatedActivity</Code> when there is any. It lists:
+      </P>
+      <UL>
+        <LI>the thread&apos;s outside people, as domains (exact addresses for free mail);</LI>
+        <LI>up to five newer threads with them, each saying whether your side or theirs wrote last;</LI>
+        <LI>e-signature notices that name them, from 30 days before the thread&apos;s last message.</LI>
+      </UL>
+      <P>
+        Everything is found through the mailbox&apos;s address index, within the Grant the read
+        already checked. A draft on the thread is marked <Code>supersededBy</Code> when someone on
+        your side has sent a message there since the draft was written, so an employee doesn&apos;t
+        chase or send a reply that was already given.
+      </P>
+
+      <H3 id="signature-notices">Reading e-signature notices</H3>
+      <P>
+        <Code>find_signature_notices</Code> answers &ldquo;was it signed?&rdquo; from the notices
+        that e-signature services mail you: DocuSign, Adobe Acrobat Sign, Dropbox Sign, PandaDoc,
+        signNow, Zoho Sign, Box Sign, Yousign, Signeasy, OneSpan Sign and SignWell. Each
+        document&apos;s notices are grouped and given one status:
+      </P>
+      <UL>
+        <LI>requested (sent for signature);</LI>
+        <LI>reminder;</LI>
+        <LI>signed (by one party);</LI>
+        <LI>completed (every party signed);</LI>
+        <LI>declined;</LI>
+        <LI>voided.</LI>
+      </UL>
+      <P>
+        An employee filters by the other side&apos;s domain or address. A notice names that address,
+        and rarely the customer&apos;s company name. Only mail from a service&apos;s own domain counts;
+        a display name alone proves nothing. A notice is evidence, not authority: the employee reads
+        it before telling anyone a document is unsigned, and nothing in Genosyn acts because a
+        notice says so. The tool needs the mailbox Read Grant.
+      </P>
       <P>
         Employees can open a received file with <Code>read_mail_attachment</Code> using its message
         and attachment index. Long extracted text is returned in bounded pages: the employee follows

@@ -1,3 +1,4 @@
+import { Like } from "typeorm";
 import { AppDataSource } from "../../db/datasource.js";
 import { MailMessage } from "../../db/entities/MailMessage.js";
 import type { MailAccount } from "../../db/entities/MailAccount.js";
@@ -85,6 +86,7 @@ export async function readMailThreadForAgent(
     Math.floor(40_000 / Math.max(1, messages.length)),
   );
   const nextOffset = offset + messages.length < total ? offset + messages.length : null;
+  const overtaken = await draftsOvertaken(thread, messages);
   return {
     coverage: {
       source: "local_mailbox_mirror",
@@ -99,8 +101,53 @@ export async function readMailThreadForAgent(
       maxBodyCharsPerMessage: maxBodyChars,
       note: "Coverage describes synced messages only. Bodies have separate coverage; use get_mail_message for a body continuation. Keep filters unchanged when paging; live mailbox changes can shift offsets.",
     },
-    messages: messages
-      .reverse()
-      .map((message) => serializeMailMessageForAgent(message, { ...options, maxBodyChars })),
+    messages: messages.reverse().map((message) => {
+      const serialized = serializeMailMessageForAgent(message, { ...options, maxBodyChars });
+      const supersededBy = overtaken.get(message.id);
+      return supersededBy ? { ...serialized, supersededBy } : serialized;
+    }),
   };
+}
+
+export const SUPERSEDED_DRAFT_NOTE =
+  "Someone on your side sent a message on this thread after this draft was written, so the draft is probably stale: the reply it prepared may already have been given. Re-read the thread; do not send it, chase it or report it as waiting without checking.";
+
+/**
+ * Drafts on the page that a later sent message on the same thread has
+ * overtaken — most often a person answering from their own mail client while
+ * an AI Employee's draft waited. Keyed by draft message id.
+ */
+async function draftsOvertaken(
+  thread: MailThread,
+  page: MailMessage[],
+): Promise<Map<string, { messageId: string; sentAt: string; from: string; note: string }>> {
+  const drafts = page.filter((message) => message.gmailDraftId !== "");
+  const overtaken = new Map<string, { messageId: string; sentAt: string; from: string; note: string }>();
+  if (drafts.length === 0) return overtaken;
+  // The thread index bounds this to the thread's own few rows.
+  const [latestSent] = await AppDataSource.getRepository(MailMessage).find({
+    where: {
+      threadId: thread.id,
+      accountId: thread.accountId,
+      companyId: thread.companyId,
+      gmailDraftId: "",
+      labelIds: Like("% SENT %"),
+    },
+    order: { sentAt: { direction: "DESC", nulls: "LAST" }, id: "DESC" },
+    take: 1,
+    select: { id: true, sentAt: true, fromName: true, fromEmail: true },
+  });
+  if (!latestSent?.sentAt) return overtaken;
+  for (const draft of drafts) {
+    const written = draft.createdAt instanceof Date ? draft.createdAt.getTime() : null;
+    if (written !== null && latestSent.sentAt.getTime() > written) {
+      overtaken.set(draft.id, {
+        messageId: latestSent.id,
+        sentAt: latestSent.sentAt.toISOString(),
+        from: latestSent.fromName ? `${latestSent.fromName} <${latestSent.fromEmail}>` : latestSent.fromEmail,
+        note: SUPERSEDED_DRAFT_NOTE,
+      });
+    }
+  }
+  return overtaken;
 }

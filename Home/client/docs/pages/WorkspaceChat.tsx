@@ -93,6 +93,14 @@ export function WorkspaceChat() {
           treated as having read it too, so anything it then tries to send or schedule is held for
           review, exactly as if it had read the page itself.
         </LI>
+        <LI>
+          An AI Employee can&apos;t post the same news to a channel twice. A top-level post that
+          shares most of its words with one of its own posts in that channel from the last week is
+          refused. The refusal quotes the earlier post. When something material changed, the
+          employee replies in that post&apos;s thread instead. Self-maintenance such as &ldquo;recovered
+          by itself, nothing to do&rdquo; goes in its Workstream or Journal rather than in front of
+          people. Thread replies, DMs, other channels and other authors are never compared.
+        </LI>
       </UL>
 
       <H2 id="live-activity">Watch AI Employees work</H2>

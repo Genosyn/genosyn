@@ -8,7 +8,7 @@ import type { Run } from "../../db/entities/Run.js";
 import { STATIC_TOOLS } from "../../mcp/toolManifest.js";
 import { runBatchBrief } from "../runBatchBudget.js";
 import { continuationBrief } from "../runContinuation.js";
-import { composeEmployeeSystemPrompt } from "./systemPrompt.js";
+import { VERIFY_BEFORE_REPORTING, composeEmployeeSystemPrompt } from "./systemPrompt.js";
 
 /**
  * The charter layer (M51): the company's mission/vision and the Goals block
@@ -323,5 +323,25 @@ describe("Routine recovery priorities and discovery", () => {
     assert.doesNotMatch(chat, /Resume saved unfinished work at the priority the Routine requires/);
     assert.doesNotMatch(chat, /Substantively review or process at most five/);
     assert.match(chat, /Never turn a draft-only request into permission to send/);
+  });
+});
+
+describe("verifying before reporting", () => {
+  test("routine and chat prompts both say how to check a status is still true", () => {
+    for (const surface of ["routine", "chat"] as const) {
+      const prompt = compose({ surface });
+      assert.ok(prompt.includes(VERIFY_BEFORE_REPORTING), `${surface} carries the paragraph`);
+      assert.ok(
+        prompt.indexOf(VERIFY_BEFORE_REPORTING) < prompt.indexOf("## Soul"),
+        "it is general guidance, above the Soul",
+      );
+    }
+    assert.match(VERIFY_BEFORE_REPORTING, /find_signature_notices/);
+    assert.match(VERIFY_BEFORE_REPORTING, /not a signature block/);
+    assert.match(VERIFY_BEFORE_REPORTING, /cancel_decision/);
+    assert.ok(
+      STATIC_TOOLS.some((tool) => tool.name === "find_signature_notices"),
+      "the tool it names exists",
+    );
   });
 });

@@ -934,9 +934,51 @@ export type Decision = {
   /** While future, the pending Decision is hidden from human attention surfaces. */
   snoozedUntil: string | null;
   expiresAt: string | null;
+  /**
+   * On a pending question: the company mailbox's newest activity with the
+   * people it names. Evidence for whoever answers; null when there is none.
+   */
+  relatedActivity?: DecisionRelatedActivity | null;
   createdAt: string;
   employee: { id: string; name: string; slug: string; avatarKey: string | null } | null;
   assignee: { id: string; name: string } | null;
+};
+
+export type EsignStatus = "requested" | "reminder" | "signed" | "completed" | "declined" | "voided";
+
+/** One document's e-signature notices, with its latest status. */
+export type DecisionRelatedEnvelope = {
+  provider: string;
+  providerLabel: string;
+  document: string;
+  status: EsignStatus;
+  statusLabel: string;
+  at: string | null;
+  parties: string[];
+  onBehalfOf: string | null;
+  threadId: string;
+  accountId: string;
+  afterAsked: boolean;
+};
+
+/** A thread with the people a Decision names. */
+export type DecisionRelatedThread = {
+  threadId: string;
+  accountId: string;
+  subject: string;
+  lastMessageAt: string | null;
+  messageCount: number;
+  lastFrom: { name: string; address: string; side: "us" | "them" } | null;
+  snippet: string;
+  afterAsked: boolean;
+};
+
+export type DecisionRelatedActivity = {
+  parties: string[];
+  signatures: DecisionRelatedEnvelope[];
+  threads: DecisionRelatedThread[];
+  /** Something happened after it was asked, or an envelope it may be about has ended. */
+  attention: boolean;
 };
 
 /**

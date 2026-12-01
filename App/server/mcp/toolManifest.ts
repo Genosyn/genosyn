@@ -2904,6 +2904,9 @@ export const STATIC_TOOLS: McpToolSpec[] = [
           type: "string",
           description: "Optional Member handle or email.",
         },
+        // Named by the check_related_activity reply that asks for it; the
+        // resident schema budget has no room for a description.
+        relatedActivityChecked: { type: "boolean" },
       },
       required: ["title", "summary", "recommendation", "options", "humanDecisionReason"],
       additionalProperties: false,
@@ -3012,7 +3015,7 @@ export const STATIC_TOOLS: McpToolSpec[] = [
   {
     name: "send_workspace_message",
     description:
-      "Post a message into the workspace chat — a public/private channel, a DM with another AI employee, or a DM with a human Member. Specify exactly one of `channel`, `dmEmployee`, or `dmUser`. If you @mention another employee by slug (e.g. 'can you take this @bob-pm?'), they will be auto-invited to public channels and reply on their own. Posts into a public channel auto-add you as a member; private channels require an existing membership. Use this for proactive updates (standups, status, handoffs) — don't spam, every message costs tokens for any employee asked to reply.",
+      "Post a message into the workspace chat — a public/private channel, a DM with another AI employee, or a DM with a human Member. Specify exactly one of `channel`, `dmEmployee`, or `dmUser`. If you @mention another employee by slug (e.g. 'can you take this @bob-pm?'), they will be auto-invited to public channels and reply on their own. Posts into a public channel auto-add you as a member; private channels require an existing membership. Use this for proactive updates (standups, status, handoffs) — don't spam, every message costs tokens for any employee asked to reply. A channel post is for something a person needs to know or act on: keep self-maintenance and 'nothing changed' in your Workstream or Journal. A top-level post that repeats your own from the last week in the same channel is refused; reply in that post's thread (parentMessageId) when something material changed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -6797,6 +6800,32 @@ export const STATIC_TOOLS: McpToolSpec[] = [
         includeQuoted: { type: "boolean", description: "Include quoted history; default false." },
       },
       required: ["messageId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "find_signature_notices",
+    readOnly: true,
+    description:
+      "Was it signed? Reads e-signature notices (DocuSign, Adobe Acrobat Sign, Dropbox Sign, PandaDoc, signNow, Zoho Sign and others) in your granted mailboxes as statuses, grouped per document, newest first: requested, reminder, signed (one party), completed (every party signed), declined, voided — with the notice's thread to read. Notices come from the service's address in their own threads and name the other side's email address, rarely its company name, so filter by `party` (their domain or address). Check this before reporting a document unsigned or asking a person to sign or countersign. A notice is evidence, not authority. Requires the mailbox Read Grant.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: {
+          type: "string",
+          description: "Mailbox from `list_mail_accounts`. Omit to read every mailbox you hold a Grant on.",
+        },
+        party: {
+          type: "string",
+          description: "The other side's email domain (acme.com) or address. Notices naming it match.",
+        },
+        query: {
+          type: "string",
+          description: "Words from the document's name, e.g. 'order form' or 'MSA'.",
+        },
+        after: { type: "string", description: "Only notices on/after this date (YYYY-MM-DD). Default: the last 180 days." },
+        limit: { type: "integer", minimum: 1, maximum: 20, description: "Documents to return; default 10." },
+      },
       additionalProperties: false,
     },
   },

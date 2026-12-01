@@ -158,6 +158,7 @@ const MEMBER_TOOLS = [
   "search_mail",
   "get_mail_thread",
   "get_mail_message",
+  "find_signature_notices",
   "read_mail_attachment",
   "create_mail_draft",
   "edit_mail_draft",
