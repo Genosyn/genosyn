@@ -1,7 +1,21 @@
 import React from "react";
-import { CheckCircle2, ExternalLink, Mail, Paperclip, Pencil, Send, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ExternalLink,
+  Mail,
+  Paperclip,
+  Pencil,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import { oneLine } from "../../../shared/decisionSummary";
+import {
+  DISCARD_REASONS,
+  DISCARD_REASON_LABELS,
+  type DiscardReason,
+} from "../../../shared/peopleFeedback";
 import { api, type Approval, type Company, type HomeApproval } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
@@ -23,6 +37,7 @@ import { mailReviewStatusLine } from "@/components/decisions/stackStatus";
 import { MailRecipientFields, useMailRecipientCheck } from "@/components/mail/MailRecipientFields";
 import { mailHeaders, mailRecipientsFrom, type MailRecipients } from "@/lib/mailRecipients";
 import { Button } from "@/components/ui/Button";
+import { Menu, MenuHeader, MenuItem } from "@/components/ui/Menu";
 import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
@@ -343,7 +358,7 @@ export function MailReviewCard({
     setStale(false);
   }
 
-  async function decide(action: MailReviewAction) {
+  async function decide(action: MailReviewAction, reasonCode?: DiscardReason) {
     if (acting.current) return;
     acting.current = true;
     setBusy(action === "approve" ? "send" : "discard");
@@ -352,7 +367,8 @@ export function MailReviewCard({
       onActionStart?.(action);
       const result = await api.post<Approval & { executeError?: string }>(
         `/api/companies/${company.id}/approvals/${approval.id}/${action}`,
-        { reviewRevision: review?.revision },
+        // A discard's reason reaches the employee that wrote it (`peopleFeedback.ts`).
+        { reviewRevision: review?.revision, ...(reasonCode ? { reasonCode } : {}) },
       );
       // Action responses carry outcome fields; retain the hydrated source links.
       onActionSettled?.({ ...approval, ...result }, action, focusAfterRemoval(rowRef.current));
@@ -644,6 +660,48 @@ export function MailReviewCard({
             >
               <Trash2 size={14} /> Discard
             </Button>
+            <Menu
+              align="right"
+              width={220}
+              trigger={({ ref, onClick, open }) => (
+                <Button
+                  ref={ref}
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setError(null);
+                    onClick();
+                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  aria-label="Discard with a reason"
+                  title="Discard, and tell the employee why so it learns"
+                  className="-ml-1 min-w-8 px-1.5 text-rose-600 hover:text-rose-700 dark:text-rose-400"
+                >
+                  <ChevronDown
+                    size={13}
+                    className={clsx("transition-transform", open && "rotate-180")}
+                  />
+                </Button>
+              )}
+            >
+              {(close) => (
+                <>
+                  <MenuHeader>Discard because</MenuHeader>
+                  {DISCARD_REASONS.map((reason) => (
+                    <MenuItem
+                      key={reason}
+                      label={DISCARD_REASON_LABELS[reason]}
+                      onSelect={() => {
+                        close();
+                        void decide("reject", reason);
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+            </Menu>
           </div>
         )}
       </article>

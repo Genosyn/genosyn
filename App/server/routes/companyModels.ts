@@ -32,6 +32,11 @@ import { connectCustomModel } from "../services/customModelSetup.js";
 import { editSubscriptionModel } from "../services/subscriptionModelSetup.js";
 import { refreshContextWindow } from "../services/agent/contextWindowRefresh.js";
 import { recordAudit } from "../services/audit.js";
+import {
+  ReviewerModelError,
+  reviewerSettings,
+  setReviewerModel,
+} from "../services/reviewerModel.js";
 import { MAX_MODEL_CONCURRENT_RUNS, modelRunCapacity } from "../services/modelRunCapacity.js";
 import { saveModelThinkingSettings } from "../services/modelThinkingSettings.js";
 import { dispatchQueuedRoutineRuns } from "../services/routineQueue.js";
@@ -402,6 +407,54 @@ companyModelsRouter.post(
       await auditEmployeeModel(req, co.id, employee, m, "model.attach");
     }
     await sendModel(res, co.id, m.id);
+  },
+);
+
+// ---------- The Reviewer ----------
+
+const reviewerBodySchema = z
+  .object({
+    /** A company AI Model, or null for automatic (the most capable connected). */
+    modelId: z.string().uuid().nullable(),
+  })
+  .strict();
+
+// GET /api/companies/:cid/models/reviewer — which AI Model checks what AI
+// Employees tell people: the screen on new Decisions, the review of channel
+// posts, Run grades and Lessons (`services/reviewerModel.ts`). Registered
+// before `/:id`, which would otherwise read "reviewer" as a model id.
+companyModelsRouter.get("/reviewer", validateParams(collectionParamsSchema), async (req, res) => {
+  const co = await loadCompany((req.params as Record<string, string>).cid);
+  if (!co) return res.status(404).json({ error: "Company not found" });
+  res.json(await reviewerSettings(co.id));
+});
+
+// PUT /api/companies/:cid/models/reviewer — pick the Reviewer, or null to go
+// back to automatic.
+companyModelsRouter.put(
+  "/reviewer",
+  validateParams(collectionParamsSchema),
+  validateBody(reviewerBodySchema),
+  async (req, res) => {
+    const co = await loadCompany((req.params as Record<string, string>).cid);
+    if (!co) return res.status(404).json({ error: "Company not found" });
+    const { modelId } = req.body as z.infer<typeof reviewerBodySchema>;
+    try {
+      await setReviewerModel(co.id, modelId);
+    } catch (error) {
+      if (error instanceof ReviewerModelError) return res.status(400).json({ error: error.message });
+      throw error;
+    }
+    await recordAudit({
+      companyId: co.id,
+      actorUserId: req.userId ?? null,
+      action: "company.reviewer.update",
+      targetType: "company",
+      targetId: co.id,
+      targetLabel: co.name,
+      metadata: { modelId },
+    });
+    res.json(await reviewerSettings(co.id));
   },
 );
 

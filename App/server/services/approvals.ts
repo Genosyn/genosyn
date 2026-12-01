@@ -1,3 +1,4 @@
+import type { DiscardReason } from "../../shared/peopleFeedback.js";
 import crypto from "node:crypto";
 import { IsNull, Not } from "typeorm";
 import { AppDataSource } from "../db/datasource.js";
@@ -1249,7 +1250,10 @@ export type ApprovalDecisionResult =
   | { outcome: "decided"; approval: Approval; sideEffectError?: string };
 
 type ApprovalExecutor = (approval: Approval) => Promise<void>;
-type ApprovalRejectionRecorder = (approval: Approval) => Promise<void>;
+/** Why a person turned an email review down, in one click and optional words. */
+export type RejectionFeedback = { reasonCode?: DiscardReason | null; note?: string | null };
+
+type ApprovalRejectionRecorder = (approval: Approval, feedback?: RejectionFeedback) => Promise<void>;
 
 async function claimApprovalDecision(args: {
   companyId: string;
@@ -1440,6 +1444,8 @@ export async function rejectPendingApproval(args: {
   userId: string;
   expectedPayloadJson?: string;
   recordRejection?: ApprovalRejectionRecorder;
+  /** Reaches the employee for an email review (`peopleFeedback.ts`). */
+  feedback?: RejectionFeedback;
 }): Promise<ApprovalDecisionResult> {
   const claimed = await claimApprovalDecision({
     companyId: args.companyId,
@@ -1453,7 +1459,7 @@ export async function rejectPendingApproval(args: {
   const approval = claimed.approval;
   await recordDecisionAudit(approval, args.userId, "approval.reject");
   try {
-    await (args.recordRejection ?? recordApprovalRejection)(approval);
+    await (args.recordRejection ?? recordApprovalRejection)(approval, args.feedback);
   } catch (err) {
     const sideEffectError = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line no-console
@@ -1686,11 +1692,14 @@ async function executeLightningPaymentApproval(approval: Approval): Promise<void
 // Reject hook
 // --------------------------------------------------------------------------
 
-export async function recordApprovalRejection(approval: Approval): Promise<void> {
+export async function recordApprovalRejection(
+  approval: Approval,
+  feedback: RejectionFeedback = {},
+): Promise<void> {
   switch (approval.kind) {
     case "mail_send": {
       const { recordMailReviewRejection } = await import("./mail/reviewApprovals.js");
-      await recordMailReviewRejection(approval);
+      await recordMailReviewRejection(approval, feedback);
       const { wakeTodoForUnsentReview } = await import("./todoWaits.js");
       await wakeTodoForUnsentReview(approval, "discarded");
       return;

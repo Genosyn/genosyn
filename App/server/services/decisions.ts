@@ -27,6 +27,8 @@ import {
   type DecisionRelatedActivity,
 } from "./decisionRelatedActivity.js";
 import { companyMailboxIds, loadCompanySelf } from "./mail/relatedActivity.js";
+import { dismissalLesson, dismissalNote, lessonFromPeople } from "./peopleFeedback.js";
+import { DISMISS_REASON_LABELS, type DismissReason } from "../../shared/peopleFeedback.js";
 import { toSlug } from "../lib/slug.js";
 import {
   DECISION_RECOMMENDATION_MAX,
@@ -904,6 +906,8 @@ export async function cancelDecision(params: {
   /** The employee retracting its own question. */
   employeeId?: string | null;
   reason?: string | null;
+  /** Why a person dismissed it, picked from `shared/peopleFeedback.ts`. */
+  reasonCode?: DismissReason | null;
 }): Promise<CancelOutcome> {
   const repo = AppDataSource.getRepository(Decision);
   const decision = await repo.findOneBy({ id: params.decisionId, companyId: params.companyId });
@@ -918,7 +922,11 @@ export async function cancelDecision(params: {
   }
   if (decision.status !== "pending") return { outcome: "conflict", decision };
 
-  const note = params.reason?.trim() ? params.reason.trim().slice(0, 4_000) : null;
+  const typed = params.reason?.trim() ? params.reason.trim().slice(0, 3_900) : null;
+  // Only a person's dismissal carries a reason code; an employee retracting its
+  // own question keeps its own words.
+  const reasonCode = params.userId ? (params.reasonCode ?? null) : null;
+  const note = dismissalNote(reasonCode, typed);
   const result = await repo.update(
     { id: decision.id, companyId: params.companyId, status: "pending" },
     {
@@ -945,7 +953,10 @@ export async function cancelDecision(params: {
     targetType: "decision",
     targetId: decision.id,
     targetLabel: decision.title,
-    metadata: note ? { reason: note } : {},
+    metadata: {
+      ...(note ? { reason: note } : {}),
+      ...(reasonCode ? { reasonCode } : {}),
+    },
   });
   await wakeTodoForDecisionQuietly(updated);
   // Only tell the employee when a human dismissed it — an employee that
@@ -953,9 +964,21 @@ export async function cancelDecision(params: {
   if (params.userId) {
     await writeDecisionJournal(
       updated,
-      `A teammate dismissed the decision "${updated.title}" without choosing`,
+      reasonCode
+        ? `A teammate dismissed the decision "${updated.title}": ${DISMISS_REASON_LABELS[reasonCode]}`
+        : `A teammate dismissed the decision "${updated.title}" without choosing`,
       note ? `Their note: ${note}` : "",
     );
+    // With a reason, the Routine that asked learns it (`peopleFeedback.ts`).
+    if (reasonCode) {
+      await lessonFromPeople({
+        companyId: updated.companyId,
+        employeeId: updated.employeeId,
+        routineId: updated.routineId,
+        runId: updated.runId,
+        ...dismissalLesson({ title: updated.title, reason: reasonCode, note: typed }),
+      });
+    }
   }
   return { outcome: "cancelled", decision: updated };
 }

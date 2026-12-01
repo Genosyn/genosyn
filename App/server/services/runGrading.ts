@@ -7,6 +7,7 @@ import { Routine } from "../db/entities/Routine.js";
 import { Run } from "../db/entities/Run.js";
 import { RunCheckResult } from "../db/entities/RunCheckResult.js";
 import { resolveRoutineModel } from "./models.js";
+import { resolveReviewerModel } from "./reviewerModel.js";
 import { notifyRunOffGoal } from "./runAlerts.js";
 import { assessRunOutcome, type CheckResultEvidence } from "./runVerdicts.js";
 import type { EffectRow } from "./runEffects.js";
@@ -80,11 +81,14 @@ export async function gradeAndPersistRunOutcome(args: {
     const checkResults =
       args.checkResults ?? (await latestCheckResultsForRun(run.id, employee.companyId));
 
+    // The Reviewer grades when the company has one that answers; otherwise the
+    // Run's own model, as before (`services/reviewerModel.ts`).
+    const reviewer = await resolveReviewerModel(employee.companyId).catch(() => null);
     const assessment = await assessRunOutcome({
       run,
       routine: fresh,
       employee,
-      model: args.model,
+      model: reviewer?.model ?? args.model,
       goal: goal && goal.status === "active" ? goal : null,
       effects: args.effects,
       checkResults,

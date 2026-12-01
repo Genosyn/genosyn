@@ -411,6 +411,7 @@ export function toolsBriefing(
     const instructions = decisionStackInstructionsGuidance(decisionStack.instructions);
     lines.push(
       "- " + HUMAN_DECISION_GUIDANCE,
+      "- Channels carry news. Never ask a person to decide, approve, send or sign in a channel post: put a choice on the stack with `request_decision`, an email with `request_mail_review`, work with `request_work_review`. Background channel posts are read by the company's Reviewer first.",
       ...(instructions ? ["- " + instructions] : []),
       "- `request_decision` for a major choice that needs human judgment; include humanDecisionReason " +
         "with the concrete stakes and why the existing instructions cannot settle it. Use `request_work_review` " +

@@ -7,6 +7,8 @@ import { currentAuditContext, recordAudit } from "./audit.js";
 import { DecisionStackOffError, getDecisionStackState } from "./decisionStackSettings.js";
 import {
   checkWaitingDecisions,
+  recentlyDismissedMatch,
+  type DismissedDecision,
   type DuplicateKind,
   type WaitingDecision,
 } from "./decisionDuplicates.js";
@@ -171,6 +173,13 @@ export type RaiseDecisionResult =
       limit: number;
     }
   | {
+      /** A person dismissed this question recently; nothing was created. */
+      outcome: "recently_dismissed";
+      title: string;
+      dismissed: DismissedDecision;
+      match: DuplicateKind;
+    }
+  | {
       /** Recent mail with the people it names; read it, then ask again if it still stands. */
       outcome: "check_related_activity";
       title: string;
@@ -323,6 +332,17 @@ export async function raiseDecision(
   const refusedBefore = await checkWaiting();
   if (refusedBefore) return refusedBefore;
 
+  // A person already turned this question down: asking again teaches them to
+  // stop reading the stack (`decisionDuplicates.ts`).
+  const dismissed = await recentlyDismissedMatch({
+    companyId: params.companyId,
+    employeeId: employee.id,
+    asked: { title, routineId: params.routineId },
+  });
+  if (dismissed) {
+    return { outcome: "recently_dismissed", title, dismissed: dismissed.decision, match: dismissed.match };
+  }
+
   if (params.checkRelatedActivity) {
     // Evidence only: a failed lookup never stands between a question and a person.
     const activity = await (dependencies.relatedActivity ?? questionActivity)({
@@ -397,4 +417,16 @@ export async function raiseDecision(
     if (error instanceof DecisionStackOffError) return { outcome: "stack_off" };
     throw error;
   }
+}
+
+/** What an employee reads when a person dismissed this question recently. */
+export function recentlyDismissedNote(dismissed: DismissedDecision): string {
+  const when = dismissed.decidedAt ? dismissed.decidedAt.toISOString().slice(0, 10) : "recently";
+  return [
+    `Nothing was stacked: a person dismissed this question on ${when} ("${dismissed.title}")${
+      dismissed.note ? `, saying "${dismissed.note}"` : ""
+    }.`,
+    "Don't ask it again. Act on what they said: if it was already done, check the source and update your notes; if it wasn't worth asking, handle it within your own authority and record your assumption in your Workstream.",
+    "If something material has changed since, say what in your report rather than asking again.",
+  ].join(" ");
 }

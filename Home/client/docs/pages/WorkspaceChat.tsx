@@ -101,6 +101,26 @@ export function WorkspaceChat() {
           by itself, nothing to do&rdquo; goes in its Workstream or Journal rather than in front of
           people. Thread replies, DMs, other channels and other authors are never compared.
         </LI>
+        <LI>
+          A top-level post that a Routine, a Todo or an email handover wants to put in a public or
+          private channel is read first by the company&apos;s{" "}
+          <DocLink to="/docs/models#reviewer">Reviewer</DocLink>. It also sees the employee&apos;s
+          recent posts there and the mailbox&apos;s evidence about the people the post names. It
+          holds a post for one of four reasons:
+          <UL>
+            <LI>
+              It asks a person to decide or act. That belongs on the{" "}
+              <DocLink to="/docs/decisions">Decision stack</DocLink>, one question at a time,
+              answered in one click.
+            </LI>
+            <LI>The evidence contradicts it.</LI>
+            <LI>It repeats the employee&apos;s own earlier post.</LI>
+            <LI>Nothing in it needs a person.</LI>
+          </UL>
+          The employee is told why and what to do instead. With the Decision stack off, asks still
+          post. A live chat is never reviewed, and if the review fails for any reason, the post
+          goes out.
+        </LI>
       </UL>
 
       <H2 id="live-activity">Watch AI Employees work</H2>

@@ -12,6 +12,7 @@ import type {
   RunStatus,
 } from "../db/entities/Run.js";
 import { RunLesson } from "../db/entities/RunLesson.js";
+import { resolveReviewerModel } from "./reviewerModel.js";
 import { runRestrictedEmployeeAgent } from "./agent/runEmployee.js";
 import type { AgentTool } from "./agent/types.js";
 
@@ -198,11 +199,14 @@ export async function reflectOnRun(params: {
       },
     };
 
+    // The Reviewer writes the lesson when the company has one that answers: a
+    // stronger model reads a bad Run more clearly than the one that ran it.
+    const reviewer = await resolveReviewerModel(employee.companyId).catch(() => null);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REFLECT_TIMEOUT_MS);
     try {
       await (params.runRestricted ?? runRestrictedEmployeeAgent)({
-        model: params.model,
+        model: reviewer?.model ?? params.model,
         employeeId: employee.id,
         system: reflectionSystemPrompt(employee, routine, run),
         messages: [{ role: "user", content: [{ type: "text", text: reflectionUserPrompt(run) }] }],
@@ -268,7 +272,7 @@ export async function composeLessonsBlock(routineId: string): Promise<string> {
   if (lessons.length === 0) return "";
   return [
     "## Lessons from earlier Runs",
-    "Written by your own retrospectives on Runs that missed the bar. Advice, not orders:",
+    "From your own retrospectives on Runs that missed the bar, and from what people did with your work (a dismissed question, a discarded or rewritten email). Advice, not orders:",
     ...lessons.map(
       (lesson) =>
         `- ${lesson.advice} (from ${lesson.createdAt.toISOString().slice(0, 10)}: ${lesson.cause})`,

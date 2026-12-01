@@ -335,10 +335,12 @@ import {
   KEPT_OFF_STACK_NOTE,
   alreadyWaitingNote,
   raiseDecision,
+  recentlyDismissedNote,
   tooManyWaitingNote,
 } from "../services/decisionIntake.js";
 import { relatedActivityHoldNote } from "../services/decisionRelatedActivity.js";
 import { findRepeatedChannelPost, repeatedPostError } from "../services/channelRepeats.js";
+import { heldPostError, reviewChannelPost } from "../services/channelPostReview.js";
 import { decideDecisionAsEmployee, kickoffRoutedDecision } from "../services/decisionRouting.js";
 import { WakeupError, cancelWakeup, scheduleWakeup } from "../services/wakeups.js";
 import {
@@ -15702,6 +15704,39 @@ mcpInternalRouter.post(
           });
         }
       }
+      // Background work's top-level posts get the Reviewer's read before they
+      // land (`services/channelPostReview.ts`): a question for a person goes on
+      // the Decision stack, and stale, repeated or no-action news stays out.
+      // Only a Routine Run, a Todo pickup or an email handover — nobody is
+      // there to ask — and never a live chat, which is the conversation itself.
+      const background =
+        !req.mcpConversationId &&
+        Boolean(req.mcpRunId || req.mcpTodoPickupId || req.mcpMailHandoverId);
+      if (background && !body.parentMessageId && (ch.kind === "public" || ch.kind === "private")) {
+        const review = await reviewChannelPost({
+          companyId: co.id,
+          employee: self,
+          channel: { id: ch.id, name: ch.name ?? ch.slug ?? "channel", topic: ch.topic ?? "" },
+          content: body.content,
+          stackEnabled: co.decisionStackEnabled !== false,
+        });
+        if (review.outcome === "hold") {
+          await recordAudit({
+            companyId: co.id,
+            actorEmployeeId: self.id,
+            action: "channel_message.held",
+            targetType: "channel",
+            targetId: ch.id,
+            targetLabel: ch.name ?? ch.slug ?? "channel",
+            metadata: { reason: review.reason, detail: review.detail },
+          });
+          return res.status(409).json({
+            error: heldPostError(review, ch.slug ?? ch.name ?? "channel"),
+            heldBy: "reviewer",
+            reason: review.reason,
+          });
+        }
+      }
       channel = ch;
       auditTarget = {
         type: "channel",
@@ -16488,6 +16523,18 @@ mcpInternalRouter.post(
       });
       if (raised.outcome === "stack_off") {
         return res.status(403).json({ error: DECISION_STACK_OFF_MESSAGE });
+      }
+      if (raised.outcome === "recently_dismissed") {
+        return res.json({
+          decisionId: null,
+          status: "recently_dismissed",
+          stacked: false,
+          dismissedDecisionId: raised.dismissed.id,
+          dismissedTitle: raised.dismissed.title,
+          dismissedAt: raised.dismissed.decidedAt?.toISOString() ?? null,
+          reason: raised.dismissed.note,
+          note: recentlyDismissedNote(raised.dismissed),
+        });
       }
       if (raised.outcome === "check_related_activity") {
         // Not an error and not a refusal: nothing was created yet, and the

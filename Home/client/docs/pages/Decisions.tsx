@@ -48,7 +48,7 @@ export function Decisions() {
       <P>
         Routine research, reply wording, duplicate checks, recordkeeping and factual customer
         updates never need a Decision. Employees inspect their sources and choose a conservative,
-        reversible default when the stakes are low. Beyond that, every new question passes five
+        reversible default when the stakes are low. Beyond that, every new question passes six
         checks before it reaches you:
       </P>
       <UL>
@@ -67,6 +67,12 @@ export function Decisions() {
           its own authority meanwhile.
         </LI>
         <LI>
+          <Strong>Not turned down already.</Strong> For 14 days after you dismiss a question, the
+          same question from the same employee is refused, and the employee is told what you said.
+          After that it can come back if it is still open; <Strong>Undismiss</Strong> in History
+          brings one back sooner.
+        </LI>
+        <LI>
           <Strong>Still open.</Strong> A question often reaches the stack already settled: an
           answer was sent from another thread, or the contract was signed through DocuSign. So when
           the asking employee&apos;s mailboxes hold recent mail with the people the question names,
@@ -79,6 +85,10 @@ export function Decisions() {
           <Strong>Your instructions.</Strong> The company&apos;s{" "}
           <DocLink to="/docs/decisions#settings">Settings</DocLink> decide which kinds of questions
           belong at all.
+        The check runs on the company&apos;s{" "}
+          <DocLink to="/docs/models#reviewer">Reviewer</DocLink>, your strongest connected model by
+          default, so a question an employee built on a small model&apos;s misreading isn&apos;t
+          judged by that same model.
         </LI>
         <LI>
           <Strong>Plain words.</Strong> The question, its one-line summary and the recommendation
@@ -157,6 +167,28 @@ export function Decisions() {
         stack in that same click and keyboard focus moves to the next row. Dismissed Decisions and
         discarded or declined reviews are in <Strong>History</Strong>; a snoozed Decision comes
         back on its own.
+      </P>
+      <P>
+        The arrow beside <Strong>Dismiss</Strong> and beside <Strong>Discard</Strong> lets you say
+        why in the same click, and the employee learns from it.
+      </P>
+      <UL>
+        <LI>
+          <Strong>Dismissing a question</Strong>: Already done, Not worth asking, Wrong facts,
+          Duplicate, or Other.
+        </LI>
+        <LI>
+          <Strong>Discarding an email</Strong>: Already answered, Not needed, Wrong facts, Wrong
+          tone, or Other.
+        </LI>
+      </UL>
+      <P>
+        Your reason goes into the employee&apos;s journal. When the work came from a Routine, it
+        also becomes a Lesson that the Routine&apos;s next Runs read, with advice matched to the
+        reason. An email you edit before pressing <Strong>Send now</Strong> keeps the
+        employee&apos;s original. Once sent, the employee is told it went out with your edits and
+        is shown the first thing you changed, and a Routine&apos;s email leaves a Lesson the same
+        way. A reason is advice for next time; it never changes what anyone is allowed to do.
       </P>
       <P>
         Home shows <Strong>Active decisions</Strong> near the top with the same rows: up to three

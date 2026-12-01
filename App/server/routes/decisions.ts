@@ -1,5 +1,6 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
+import { DISMISS_REASONS } from "../../shared/peopleFeedback.js";
 import { requireAuth, requireBrowserSession, requireCompanyMember } from "../middleware/auth.js";
 import { validateBody, validateParams } from "../middleware/validate.js";
 import {
@@ -48,7 +49,13 @@ const decideSchema = z
   })
   .strict();
 
-const dismissSchema = z.object({ reason: z.string().max(4_000).optional() }).strict();
+const dismissSchema = z
+  .object({
+    reason: z.string().max(4_000).optional(),
+    /** Why, in one click: what the asking employee learns (`shared/peopleFeedback.ts`). */
+    reasonCode: z.enum(DISMISS_REASONS).optional(),
+  })
+  .strict();
 const snoozeDurationSchema = z.enum(["one_hour", "one_day", "two_days", "one_week", "one_month"]);
 const snoozeSchema = z.object({ duration: snoozeDurationSchema }).strict();
 /** As many as the stack lists at once; the page sends a longer selection in parts. */
@@ -192,6 +199,7 @@ decisionsRouter.post(
       userId: req.userId!,
       role: req.companyRole!,
       reason: body.reason ?? null,
+      reasonCode: body.reasonCode ?? null,
     });
     if (result.outcome === "not_found") return res.status(404).json({ error: "Not found" });
     if (result.outcome === "forbidden") {

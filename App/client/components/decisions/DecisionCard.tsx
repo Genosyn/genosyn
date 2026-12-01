@@ -9,6 +9,11 @@ import {
   MessageSquarePlus,
 } from "lucide-react";
 import { decisionHeadline } from "../../../shared/decisionSummary";
+import {
+  DISMISS_REASONS,
+  DISMISS_REASON_LABELS,
+  type DismissReason,
+} from "../../../shared/peopleFeedback";
 import { api, Company, Decision, DecisionSnoozeDuration, DecisionUrgency } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { Avatar, employeeAvatarUrl } from "@/components/ui/Avatar";
@@ -153,11 +158,13 @@ export function DecisionCard({
     );
   }
 
-  async function dismiss() {
+  async function dismiss(reasonCode?: DismissReason) {
     await perform(
       "dismiss",
-      () => api.post<Decision>(`${base}/dismiss`, {}),
-      `Decision “${decision.title}” dismissed. It is in Decision history.`,
+      () => api.post<Decision>(`${base}/dismiss`, reasonCode ? { reasonCode } : {}),
+      `Decision “${decision.title}” dismissed${
+        reasonCode ? ` as ${DISMISS_REASON_LABELS[reasonCode].toLowerCase()}` : ""
+      }. It is in Decision history.`,
     );
   }
 
@@ -396,6 +403,51 @@ export function DecisionCard({
                 >
                   Dismiss
                 </Button>
+              )}
+              {canAnswer && (
+                <Menu
+                  align="right"
+                  width={220}
+                  trigger={({ ref, onClick, open }) => (
+                    <Button
+                      ref={ref}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setError(null);
+                        onClick();
+                      }}
+                      aria-haspopup="menu"
+                      aria-expanded={open}
+                      aria-label="Dismiss with a reason"
+                      title="Dismiss, and tell the employee why so it learns"
+                      className="-ml-1 min-w-8 px-1.5"
+                    >
+                      <ChevronDown
+                        size={13}
+                        className={clsx("transition-transform", open && "rotate-180")}
+                      />
+                    </Button>
+                  )}
+                >
+                  {(close) => (
+                    <>
+                      <MenuHeader>Dismiss because</MenuHeader>
+                      {DISMISS_REASONS.map((reason) => (
+                        <MenuItem
+                          key={reason}
+                          label={DISMISS_REASON_LABELS[reason]}
+                          onSelect={() => {
+                            close();
+                            void dismiss(reason);
+                          }}
+                        />
+                      ))}
+                    </>
+                  )}
+                </Menu>
               )}
             </div>
           </div>

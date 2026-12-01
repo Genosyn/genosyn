@@ -11,8 +11,8 @@ import { redactApprovalSummary } from "./approvalRedaction.js";
 import { subscriptionModelBusy } from "./codexSubscription.js";
 import { jsonBoundedString } from "./mail/promptBounds.js";
 import { isModelAvailable } from "./modelAvailability.js";
-import { getActiveModel } from "./models.js";
 import { isModelConnected } from "./providers.js";
+import { resolveReviewerModel } from "./reviewerModel.js";
 
 /**
  * The screen every new Decision passes before it is stacked: one bounded,
@@ -39,11 +39,14 @@ import { isModelConnected } from "./providers.js";
  *    an instruction, and a "keep it off" that names no line the company wrote
  *    is not honoured.
  *
- * Which model: the asking employee's active AI Model. It is the brain the
- * company already chose and pays for on that employee, it needs no extra
- * setting, and the check is a single short call. A subscription model whose
- * lock is held — almost always by the asking turn itself — is skipped rather
- * than waited on, which would deadlock that turn.
+ * Which model: the company's Reviewer (`services/reviewerModel.ts`) — the
+ * model an owner picked, or by default the most capable one connected — and
+ * the asking employee's own active model when there is none. The check is a
+ * single short call, so it is worth the strongest brain the company has: a
+ * question built on a small model's misreading should not be judged by the
+ * same small model. A subscription model whose lock is held — almost always
+ * by the asking turn itself — is skipped rather than waited on, which would
+ * deadlock that turn.
  */
 
 export const DECISION_SCREEN_TIMEOUT_MS = 60_000;
@@ -155,7 +158,11 @@ export async function screenDecision(
 
   let model: AIModel | null;
   try {
-    model = await (dependencies.resolveModel ?? getActiveModel)(args.employee.id);
+    model = await (
+      dependencies.resolveModel ??
+      (async (employeeId: string) =>
+        (await resolveReviewerModel(args.employee.companyId, { employeeId }))?.model ?? null)
+    )(args.employee.id);
   } catch {
     model = null;
   }

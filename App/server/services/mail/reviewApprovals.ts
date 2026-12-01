@@ -1,3 +1,11 @@
+import type { DiscardReason } from "../../../shared/peopleFeedback.js";
+import {
+  discardLesson,
+  discardNote,
+  editLesson,
+  firstEdit,
+  lessonFromPeople,
+} from "../peopleFeedback.js";
 import crypto from "node:crypto";
 import { In, IsNull, LessThan, Like, type EntityManager } from "typeorm";
 import { z } from "zod";
@@ -58,6 +66,16 @@ const mailReviewAttachmentSchema = z
   })
   .strict();
 
+const reviewDraftSchema = z
+  .object({
+    to: z.string().trim().max(2_000),
+    cc: z.string().trim().max(2_000),
+    bcc: z.string().trim().max(2_000),
+    subject: z.string().trim().min(1).max(1_000),
+    bodyText: z.string().trim().min(1).max(200_000),
+  })
+  .strict();
+
 const mailReviewPayloadSchema = z
   .object({
     version: z.literal(1),
@@ -74,15 +92,11 @@ const mailReviewPayloadSchema = z
      * Grants are checked again immediately before send. Old rows predate the
      * ceiling and therefore retain their historical employee-only behavior. */
     financeAccessLimit: z.enum(["none", "read", "full"]).default("full"),
-    draft: z
-      .object({
-        to: z.string().trim().max(2_000),
-        cc: z.string().trim().max(2_000),
-        bcc: z.string().trim().max(2_000),
-        subject: z.string().trim().min(1).max(1_000),
-        bodyText: z.string().trim().min(1).max(200_000),
-      })
-      .strict(),
+    draft: reviewDraftSchema,
+    /** The employee's own draft, kept at a person's first edit so the employee
+     * learns what they changed (`services/peopleFeedback.ts`). Null until then,
+     * and on rows from before it was kept. */
+    originalDraft: reviewDraftSchema.nullable().default(null),
     threading: z
       .object({
         inReplyTo: z.string().nullable(),
@@ -1073,6 +1087,9 @@ async function updateMailReviewDraft(
   const nextPayload: MailReviewPayload = {
     ...payload,
     draft,
+    // A person's first edit keeps what the employee wrote; its own later
+    // revisions never overwrite that.
+    originalDraft: payload.originalDraft ?? (args.actorUserId ? payload.draft : null),
     messageFingerprint,
     dedupeKey: digest([
       payload.threadId,
@@ -1370,15 +1387,23 @@ export async function executeMailReviewApproval(
     // eslint-disable-next-line no-console
     console.error(`[mail-review] could not move the Todo for ${approval.id}:`, error);
   }
+  // What a person changed before sending is the most direct correction an
+  // employee ever gets, so it is said, not swallowed (`peopleFeedback.ts`).
+  const edit = payload.originalDraft ? firstEdit(payload.originalDraft, payload.draft) : null;
   try {
     await AppDataSource.getRepository(JournalEntry).save(
       AppDataSource.getRepository(JournalEntry).create({
         employeeId: approval.employeeId,
         kind: "system",
-        title: `Sent reviewed email: "${payload.draft.subject}"`,
-        body: payload.threadId
-          ? `A company owner or admin reviewed and sent your proposed reply on email thread ${payload.threadId}.`
-          : `A company owner or admin reviewed and sent your proposed email from mailbox ${payload.accountId}.`,
+        title: edit
+          ? `Sent reviewed email with edits: "${payload.draft.subject}"`
+          : `Sent reviewed email: "${payload.draft.subject}"`,
+        body: [
+          payload.threadId
+            ? `A company owner or admin reviewed and sent your proposed reply on email thread ${payload.threadId}${edit ? ", after editing it" : ""}.`
+            : `A company owner or admin reviewed and sent your proposed email from mailbox ${payload.accountId}${edit ? ", after editing it" : ""}.`,
+          ...(edit ? [`You wrote: "${edit.wrote}". They sent: "${edit.sent}".`] : []),
+        ].join(" "),
         routineId: null,
         runId: null,
         authorUserId: approval.decidedByUserId,
@@ -1387,6 +1412,15 @@ export async function executeMailReviewApproval(
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error(`[mail-review] send journal failed for ${approval.id}:`, error);
+  }
+  if (edit) {
+    await lessonFromPeople({
+      companyId: approval.companyId,
+      employeeId: approval.employeeId,
+      routineId: payload.origin.routineId,
+      runId: payload.origin.runId,
+      ...editLesson({ subject: payload.draft.subject, edit }),
+    });
   }
 }
 
@@ -1557,17 +1591,34 @@ export async function restampMailReviewInboundEvidence(
   return restamped.affected === 1;
 }
 
-export async function recordMailReviewRejection(approval: Approval): Promise<void> {
+export async function recordMailReviewRejection(
+  approval: Approval,
+  feedback: { reasonCode?: DiscardReason | null; note?: string | null } = {},
+): Promise<void> {
   const payload = parseMailReviewPayload(approval.payloadJson);
+  const typed = feedback.note?.trim() ? feedback.note.trim().slice(0, 1_000) : null;
+  const reason = discardNote(feedback.reasonCode ?? null, typed);
   await AppDataSource.getRepository(JournalEntry).save(
     AppDataSource.getRepository(JournalEntry).create({
       employeeId: approval.employeeId,
       kind: "system",
       title: `${payload.threadId ? "Email reply" : "Email"} discarded: "${payload.draft.subject}"`,
-      body: `A company owner or admin discarded this proposed ${payload.threadId ? "reply" : "email"}. Nothing was saved to the mailbox or sent.`,
+      body: `A company owner or admin discarded this proposed ${payload.threadId ? "reply" : "email"}.${
+        reason ? ` Their reason: ${reason}.` : ""
+      } Nothing was saved to the mailbox or sent.`,
       routineId: null,
       runId: null,
       authorUserId: approval.decidedByUserId,
     }),
   );
+  // With a reason, the Routine that prepared it learns it (`peopleFeedback.ts`).
+  if (feedback.reasonCode) {
+    await lessonFromPeople({
+      companyId: approval.companyId,
+      employeeId: approval.employeeId,
+      routineId: payload.origin.routineId,
+      runId: payload.origin.runId,
+      ...discardLesson({ subject: payload.draft.subject, reason: feedback.reasonCode, note: typed }),
+    });
+  }
 }

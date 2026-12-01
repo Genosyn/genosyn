@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { DISCARD_REASONS } from "../../shared/peopleFeedback.js";
 import { In } from "typeorm";
 import { AppDataSource } from "../db/datasource.js";
 import { Approval } from "../db/entities/Approval.js";
@@ -248,6 +249,16 @@ const approvalActionSchema = z
   .strict()
   .default({});
 
+/** Discard / Don't do this: optionally why, which reaches the employee. */
+const approvalRejectSchema = z
+  .object({
+    reviewRevision: reviewRevisionSchema.optional(),
+    reasonCode: z.enum(DISCARD_REASONS).optional(),
+    reason: z.string().trim().max(1_000).optional(),
+  })
+  .strict()
+  .default({});
+
 const bulkReviewSchema = z
   .object({
     // Only the answer that does nothing: approving stays one review at a time.
@@ -416,14 +427,14 @@ approvalsRouter.post(
   "/approvals/:id/reject",
   ...approvalDecisionGuards,
   validateParams(approvalParamsSchema),
-  validateBody(approvalActionSchema),
+  validateBody(approvalRejectSchema),
   async (req, res) => {
     const { cid, id } = req.params as Record<string, string>;
     const approval = await loadApproval(cid, id);
     if (!approval) return res.status(404).json({ error: "Not found" });
     const expectedPayloadJson = expectedReviewPayload(
       approval,
-      (req.body as z.infer<typeof approvalActionSchema>).reviewRevision,
+      (req.body as z.infer<typeof approvalRejectSchema>).reviewRevision,
     );
     if (expectedPayloadJson === null) {
       return res.status(409).json({
@@ -440,11 +451,13 @@ approvalsRouter.post(
       });
     }
 
+    const { reasonCode, reason } = req.body as z.infer<typeof approvalRejectSchema>;
     const result = await rejectPendingApproval({
       companyId: cid,
       approvalId: id,
       userId: req.userId!,
       expectedPayloadJson,
+      feedback: { reasonCode: reasonCode ?? null, note: reason ?? null },
     });
     if (result.outcome === "not_found") return res.status(404).json({ error: "Not found" });
     if (result.outcome === "conflict") {

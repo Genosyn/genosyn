@@ -1,3 +1,4 @@
+import { IsNull, MoreThanOrEqual, Not } from "typeorm";
 import { AppDataSource } from "../db/datasource.js";
 import { Decision } from "../db/entities/Decision.js";
 
@@ -293,4 +294,55 @@ export async function checkWaitingDecisions(params: {
     return { outcome: "too_many_waiting", waiting, limit: MAX_WAITING_DECISIONS_PER_EMPLOYEE };
   }
   return { outcome: "clear" };
+}
+
+/**
+ * How long a person's dismissal keeps the same question off the stack. Within
+ * it, asking again is refused with what they said; after it, the question can
+ * come back if it is still open. Undismiss in History restores one sooner.
+ */
+export const DISMISSED_QUESTION_MEMORY_MS = 14 * 24 * 60 * 60_000;
+
+export type DismissedDecision = WaitingDecision & { note: string | null; decidedAt: Date | null };
+
+/**
+ * A question a person dismissed recently that this one repeats — by wording, or
+ * by the same Routine's subject. Not "the same work": a later Run is new work,
+ * and its other questions have nothing to do with the one turned down.
+ */
+export async function recentlyDismissedMatch(params: {
+  companyId: string;
+  employeeId: string;
+  asked: AskedQuestion;
+  now?: Date;
+}): Promise<{ decision: DismissedDecision; match: DuplicateKind } | null> {
+  const since = new Date((params.now ?? new Date()).getTime() - DISMISSED_QUESTION_MEMORY_MS);
+  const dismissed = await AppDataSource.getRepository(Decision).find({
+    select: {
+      id: true,
+      title: true,
+      routineId: true,
+      runId: true,
+      mailThreadId: true,
+      conversationId: true,
+      createdAt: true,
+      note: true,
+      decidedAt: true,
+    },
+    where: {
+      companyId: params.companyId,
+      employeeId: params.employeeId,
+      status: "cancelled",
+      // A person's dismissal; an employee retracting its own question is not one.
+      decidedByUserId: Not(IsNull()),
+      decidedAt: MoreThanOrEqual(since),
+    },
+    order: { decidedAt: "DESC" },
+    take: 50,
+  });
+  const found = findDuplicateDecision(
+    { title: params.asked.title, routineId: params.asked.routineId },
+    dismissed,
+  );
+  return found ? { decision: found.decision as DismissedDecision, match: found.match } : null;
 }

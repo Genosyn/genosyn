@@ -266,6 +266,7 @@ code, UI copy, commits, and docs.
 | **Lesson** (a graded Run's structured takeaway — `RunLesson`) | Learning (Resources' old name), Insight, Retro |
 | **Letter** (the monthly letter to the board — `BoardLetter`; owners and admins read it) | Report, Digest, Newsletter, Recap (a TLDR is the recap) |
 | **Auditor** (the AI Employee owners and admins appoint to read each letter — `BoardLetterSettings.auditorEmployeeId`) | Reviewer, Checker (the outcome checker owns that), Verifier; never the audit log |
+| **Reviewer** (the company AI Model that checks what AI Employees tell people — the Decision screen, background channel posts, Run grades and Lessons; `Company.reviewerModelId`, null = automatic, `services/reviewerModel.ts`) | Critic, Judge, Checker, Auditor (board letters own that), Supervisor |
 | **Revision proposal** (a staged Soul/Skill/Routine edit awaiting a human — `RevisionProposal`) | Self-modification, Patch, Suggestion |
 | **Opening** (a job or a contract the company is hiring for, posted on its careers site — `RecruitingOpening`) | Job posting, Vacancy, Requisition, Position; never "Job" as a record's name |
 | **Application** (one person applying to one Opening — `RecruitingApplication`; the person is the candidate, and where it stands is its **Stage**) | Submission, Lead, Candidate record; never "pipeline" for its stages |
@@ -753,6 +754,22 @@ intake holds a first ask only for evidence that can settle it (a notice, or a
 thread where the company wrote last), once, without a model call; an AI
 Employee's channel post that repeats its own from the past week is refused the
 same way (`services/channelRepeats.ts`). Do not let this evidence act on its own.
+
+**The Reviewer checks; it never acts.** Judgment that used to run on the
+employee's own model — the Decision screen, the Run grade and its Lesson — runs
+on the company's Reviewer (`services/reviewerModel.ts`): the model an owner or
+admin picked at Settings → AI Models, else the most capable connected one, else
+the employee's own. It also reads every top-level channel post from a Routine,
+a Todo or an email handover (`services/channelPostReview.ts`) and holds one
+that asks a person to decide or act (that belongs on the stack), that the
+mailbox contradicts (citing the evidence), that repeats the employee, or that
+has nothing to act on. Every check is one restricted turn with one submission
+tool, reads what it checks as bounded JSON data, and fails open. A live chat is
+never reviewed. A person's reason on Dismiss or Discard, and their edits to an
+email before Send, reach the employee as a journal line and, for Routine work,
+a Lesson with fixed advice per reason (`services/peopleFeedback.ts`); a question
+a person dismissed is refused for 14 days (`decisionDuplicates.ts`). Feedback
+is advice: it never widens a Grant or passes a gate.
 
 **A mailbox's AI analysis instructions act; its suggested buttons do not.** The
 AI Employee that reads each newly-arrived email (`services/mail/analysis.ts`)

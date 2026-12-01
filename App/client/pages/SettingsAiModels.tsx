@@ -22,6 +22,7 @@ import { FormError } from "../components/ui/FormError";
 import { Spinner } from "../components/ui/Spinner";
 import { ModelCard } from "../components/models/ModelCard";
 import { ModelSetupForm } from "../components/models/ModelSetupForm";
+import { ReviewerPanel } from "../components/models/ReviewerPanel";
 import type { SettingsOutletCtx } from "./SettingsLayout";
 
 /**
@@ -123,6 +124,7 @@ export function CompanyAiModels({ company }: { company: Pick<Company, "id" | "ro
           )
         ) : (
           <>
+            <ReviewerPanel companyId={company.id} models={models} />
             {duplicateGroups(models).map((group) => (
               <DuplicateNotice
                 key={group.keep.id}

@@ -1303,6 +1303,25 @@ try {
     },
   );
 
+  await check("Dismiss with a reason sends why in the same click, so the employee learns it", async () => {
+    const fx = await open({ rows: [decision()] });
+    const { page } = fx;
+    const card = row(page, ID.contract);
+    await card.waitFor();
+    await card.getByRole("button", { name: "Dismiss with a reason", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Already done" }).click();
+    await gone(card);
+    assert.deepEqual(
+      fx.writes.map((write) => [write.path, write.body]),
+      [[`/api/companies/company/decisions/${ID.contract}/dismiss`, { reasonCode: "already_done" }]],
+    );
+    await page
+      .getByRole("status")
+      .filter({ hasText: /dismissed as already done\. It is in Decision history\./ })
+      .waitFor({ state: "attached" });
+    await page.close();
+  });
+
   await check("a refused Dismiss keeps the row with the reason inline", async () => {
     const fx = await open({
       rows: [decision()],

@@ -76,6 +76,15 @@ export class Company {
   @Column({ type: "text", nullable: true })
   decisionStackInstructions!: string | null;
 
+  /**
+   * The Reviewer: the company AI Model that checks what AI Employees tell
+   * people — a channel post, a question for the Decision stack — and grades
+   * their Runs. Null means automatic, the most capable connected model. See
+   * `services/reviewerModel.ts`.
+   */
+  @Column({ type: "varchar", nullable: true })
+  reviewerModelId!: string | null;
+
   @CreateDateColumn()
   createdAt!: Date;
 }

@@ -106,6 +106,40 @@ export function Models() {
         logged. A ChatGPT sign-in is never offered for merging: two sign-ins are two sessions.
       </P>
 
+      <H3 id="reviewer">The Reviewer: a second opinion on what employees tell you</H3>
+      <P>
+        The <Strong>Reviewer</Strong> card on Settings → AI Models picks the AI Model that checks
+        what AI Employees tell people. It does three things:
+      </P>
+      <UL>
+        <LI>
+          It screens every new question for the{" "}
+          <DocLink to="/docs/decisions#fewer-questions">Decision stack</DocLink>.
+        </LI>
+        <LI>
+          It reads every top-level post a Routine, a Todo or an email handover wants to put in a
+          channel (see{" "}
+          <DocLink to="/docs/workspace-chat#channels-and-dms">Channels and direct messages</DocLink>).
+        </LI>
+        <LI>It grades finished Runs and writes the Lessons that follow a bad one.</LI>
+      </UL>
+      <P>
+        A check is one short turn, so it is worth your strongest model even when an employee does its
+        legwork on a small, cheap one. That way a small model never grades its own misreadings.
+      </P>
+      <P>
+        <Strong>Automatic</Strong> (the default) picks your most capable connected model: Claude
+        Opus, then OpenAI&apos;s frontier models, then Claude Sonnet, then the rest. An endpoint
+        Genosyn can&apos;t identify ranks last. You can pick a model instead.
+      </P>
+      <P>
+        When your pick can&apos;t answer, the card says so and the automatic choice checks instead.
+        With no model that answers, each employee&apos;s own model checks, and every check lets the
+        work through rather than hold it. Removing your pick returns the card to Automatic. Only
+        owners and admins can change it; the API is{" "}
+        <Code>GET/PUT /api/companies/:cid/models/reviewer</Code>.
+      </P>
+
       <H2 id="connect-model">Connect an AI Model</H2>
       <OL>
         <LI>

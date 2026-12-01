@@ -2,6 +2,7 @@ import { In, type EntityManager } from "typeorm";
 import { AppDataSource } from "../db/datasource.js";
 import { AIEmployee } from "../db/entities/AIEmployee.js";
 import { AIModel } from "../db/entities/AIModel.js";
+import { Company } from "../db/entities/Company.js";
 import { EmployeeModel } from "../db/entities/EmployeeModel.js";
 import { MailAccount } from "../db/entities/MailAccount.js";
 import { Routine } from "../db/entities/Routine.js";
@@ -188,6 +189,11 @@ export async function clearModelPins(
         : { aiAnalysisModelId: modelId },
       { aiAnalysisModelId: null },
     );
+  // A removed model can no longer be the company's Reviewer; it returns to
+  // automatic (`services/reviewerModel.ts`). Detaching from employees leaves it.
+  if (!employeeIds) {
+    await manager.getRepository(Company).update({ reviewerModelId: modelId }, { reviewerModelId: null });
+  }
   return { routines: pinned.length };
 }
 
