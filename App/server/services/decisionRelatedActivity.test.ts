@@ -282,18 +282,21 @@ async function grantRead() {
   });
 }
 
-test("their own latest message doesn't hold a question; our reply does", async () => {
+// Each test indexes its mail once: the indexer walks by (arrival time, id), and
+// the tests skip its settle window, so a second pass in the same second could
+// pass over a message — which a live mailbox's two-minute settle never does.
+test("their own latest message doesn't hold a question", async () => {
   await grantRead();
   await buyerThread(false);
   const theirs = await raiseDecision(params(), { screen: screenSpy().screen });
   assert.equal(theirs.outcome, "stacked", "they wrote last: that is most likely why it asks");
+});
 
-  await AppDataSource.getRepository(Decision).clear();
+test("a thread where we wrote last holds it: the answer may already be given", async () => {
+  await grantRead();
   const ours = await buyerThread(true);
-  const held = await raiseDecision(params({ title: "Who signs the buyer's order form?" }), {
-    screen: screenSpy().screen,
-  });
-  assert.equal(held.outcome, "check_related_activity", "we wrote last: the answer may be given");
+  const held = await raiseDecision(params(), { screen: screenSpy().screen });
+  assert.equal(held.outcome, "check_related_activity");
   if (held.outcome !== "check_related_activity") return;
   assert.ok(held.activity.threads.some((thread) => thread.threadId === ours.id));
 });

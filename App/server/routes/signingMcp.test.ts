@@ -468,9 +468,18 @@ describe("AI-native signature envelopes", () => {
     const names = STATIC_TOOLS.map((tool) => tool.name);
     assert.equal(names.includes("complete_signature_recipient"), false);
     assert.equal(names.includes("sign_signature_envelope"), false);
+    // Every tool named for signatures is reviewed here. The one outside
+    // Signatures is a read-only mail tool that reads e-signature services'
+    // notices as statuses; it can't sign, send or change anything.
     assert.deepEqual(
       names.filter((name) => name.includes("signature")),
-      [...SIGNING_TOOLS],
+      [...SIGNING_TOOLS, "find_signature_notices"].sort(
+        (a, b) => names.indexOf(a) - names.indexOf(b),
+      ),
+    );
+    assert.equal(
+      STATIC_TOOLS.find((tool) => tool.name === "find_signature_notices")?.readOnly,
+      true,
     );
 
     const response = await aiCall("complete_signature_recipient", {
