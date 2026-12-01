@@ -31,6 +31,9 @@ export function ReviewerPanel({ companyId, models }: { companyId: string; models
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const path = `${companyModelPath(companyId)}/reviewer`;
+  // Which models exist and whether each is connected decide the automatic pick;
+  // a reload that changes neither needs no new answer.
+  const modelsKey = models.map((model) => `${model.id}:${model.status}`).join(",");
 
   React.useEffect(() => {
     let live = true;
@@ -46,7 +49,7 @@ export function ReviewerPanel({ companyId, models }: { companyId: string; models
       live = false;
     };
     // A model added, removed or reconnected can change the automatic pick.
-  }, [path, models]);
+  }, [path, modelsKey]);
 
   const label = (id: string | null) => {
     const model = models.find((entry) => entry.id === id);

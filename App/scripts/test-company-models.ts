@@ -178,11 +178,17 @@ async function open(
     });
     const body = await forwarded.text();
     responses.push(body);
-    await route.fulfill({
-      status: forwarded.status,
-      headers: { "content-type": forwarded.headers.get("content-type") ?? "application/json" },
-      body,
-    });
+    // A check may close its page while a request is still in flight; answering
+    // a closed page is not a failure of the page under test.
+    await route
+      .fulfill({
+        status: forwarded.status,
+        headers: { "content-type": forwarded.headers.get("content-type") ?? "application/json" },
+        body,
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || !/has been closed/.test(error.message)) throw error;
+      });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(60_000);
@@ -254,6 +260,15 @@ try {
   assert.equal(await page.getByRole("group").first().locator("h3").innerText(), "OpenAI · gpt-5.5");
   await page.getByRole("button", { name: "Add an AI Model", exact: true }).waitFor();
   await page.screenshot({ path: path.join(artifacts, "company-models-list.png"), fullPage: true });
+  checks++;
+
+  // ── The Reviewer: automatic picks the most capable connected model ───────────
+  await page.getByRole("heading", { name: "Reviewer", exact: true }).waitFor();
+  await page
+    .locator("[data-reviewer-now]")
+    .filter({ hasText: `${CLAUDE} is checking now.` })
+    .waitFor();
+  assert.ok(requested.includes("GET /models/reviewer"), "the card read the Reviewer");
   checks++;
 
   // ── Attach one model to two AI Employees ─────────────────────────────────────

@@ -11,6 +11,7 @@ import { redactApprovalSummary } from "./approvalRedaction.js";
 import { subscriptionModelBusy } from "./codexSubscription.js";
 import { jsonBoundedString } from "./mail/promptBounds.js";
 import { isModelAvailable } from "./modelAvailability.js";
+import { getActiveModel } from "./models.js";
 import { isModelConnected } from "./providers.js";
 import { resolveReviewerModel } from "./reviewerModel.js";
 
@@ -160,8 +161,11 @@ export async function screenDecision(
   try {
     model = await (
       dependencies.resolveModel ??
+      // The Reviewer when one answers; otherwise the asker's own model as
+      // before, so an outage or a busy subscription is reported as one.
       (async (employeeId: string) =>
-        (await resolveReviewerModel(args.employee.companyId, { employeeId }))?.model ?? null)
+        (await resolveReviewerModel(args.employee.companyId, { employeeId }))?.model ??
+        (await getActiveModel(employeeId)))
     )(args.employee.id);
   } catch {
     model = null;
