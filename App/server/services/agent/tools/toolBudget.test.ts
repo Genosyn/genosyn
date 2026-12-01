@@ -245,7 +245,13 @@ const SINGLE_RESIDENT_TOOL_CHARS_MAX = 2_000;
 // or "docusign" that missed this tool left employees asking people to countersign
 // documents already complete. Every briefing names it. 1,340 characters remain at
 // the minimum result cap.
-const DOMAIN_FOOTER_CHARS_MAX = 6_660;
+// Raised to 6,700 for `get_account_facts` and `record_account_fact`, two names in
+// the existing `revenue` domain (24 characters). What one employee learns about a
+// customer — a contract signed, a renewal date — reaches its colleagues only
+// through these, and the Revenue briefing names both: a search for "what we know
+// about this customer" that missed them sent employees back to asking people.
+// 1,300 characters remain at the minimum result cap.
+const DOMAIN_FOOTER_CHARS_MAX = 6_700;
 
 function size(tools: { name: string; description: string; inputSchema: unknown }[]): number {
   return JSON.stringify(

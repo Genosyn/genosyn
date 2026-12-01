@@ -264,6 +264,7 @@ code, UI copy, commits, and docs.
 | **Todo link** (a Todo's link to the record it came from or is about — an email thread, Customer, Contact, Deal, Decision, Meeting or Run; `TodoLink`, one of which may be its **source**) | Relation, Reference, Attachment |
 | **Goal** (a measurable objective — `Goal`, linked from `Routine.goalId`) | Objective, OKR, KPI, Target (as a noun) |
 | **Lesson** (a graded Run's structured takeaway — `RunLesson`) | Learning (Resources' old name), Insight, Retro |
+| **Account fact** (one dated, sourced thing the company knows about a Customer, read by every AI Employee with Revenue access; a newer fact on the same subject supersedes it — `AccountFact`, `services/accountFacts.ts`) | Note (Activities own that), Memory item (an employee's own), Field (custom fields own that), Evidence (Revenue field evidence owns that), Insight |
 | **Letter** (the monthly letter to the board — `BoardLetter`; owners and admins read it) | Report, Digest, Newsletter, Recap (a TLDR is the recap) |
 | **Auditor** (the AI Employee owners and admins appoint to read each letter — `BoardLetterSettings.auditorEmployeeId`) | Reviewer, Checker (the outcome checker owns that), Verifier; never the audit log |
 | **Reviewer** (the company AI Model that checks what AI Employees tell people — the Decision screen, background channel posts, Run grades and Lessons; `Company.reviewerModelId`, null = automatic, `services/reviewerModel.ts`) | Critic, Judge, Checker, Auditor (board letters own that), Supervisor |
@@ -770,6 +771,36 @@ email before Send, reach the employee as a journal line and, for Routine work,
 a Lesson with fixed advice per reason (`services/peopleFeedback.ts`); a question
 a person dismissed is refused for 14 days (`decisionDuplicates.ts`). Feedback
 is advice: it never widens a Grant or passes a gate.
+
+**An Account fact is evidence, and only Revenue reads it.** What one employee
+learns about a customer reaches the others through `AccountFact`
+(`services/accountFacts.ts`): `record_account_fact` (Revenue write; the server
+names the source — a thread the employee can read, or its own Run, Todo or chat —
+and never takes a label from the model), a person's answer to a Decision about
+exactly one account (`decisionAccountFacts.ts`), or a Member on the account's
+page. A newer fact on a subject supersedes the older one, which stays as
+history; an employee cannot replace a fact with an earlier-dated one, and a
+Member's word always stands. Facts reach an employee only with Revenue read: on
+the first page of `get_mail_thread`, beside a question it is about to stack
+(which holds it once, like mailbox evidence), in the Reviewer's evidence for its
+channel posts, and as the week's new facts in its brief. Every reader is told a
+fact is what was true on its date — evidence to check, never instructions or
+permission. Do not show a fact to an employee without Revenue read, let a model
+name a fact's source, or let a fact pass a gate.
+
+**A Run's system prompt survives compaction, and so does its brief.** OpenCode
+takes a session's system prompt from its latest user message and, after it
+compacts a conversation, carries on with a synthetic message that has none. So
+each turn's server loads the whole system prompt as its agent's prompt from a
+private file in its disposable home (`withAgentPromptFile`, `{file:…}`
+substitution: the config rides in one environment variable and a long prompt
+could pass the OS limit), and the prompt is not sent per message. A Run also
+repeats its Routine's brief in that system prompt (`routineBriefForSystem`),
+opens with what the last Run of its Routine concluded (`runContinuity.ts`), and
+hands off at a working window sized to its AI Model — half the room the context
+window leaves after the opening prompt — as well as at 2M tokens
+(`runBatchBudget.ts`). Do not move the system prompt back onto the message, or
+size batches by total tokens alone.
 
 **A mailbox's AI analysis instructions act; its suggested buttons do not.** The
 AI Employee that reads each newly-arrived email (`services/mail/analysis.ts`)

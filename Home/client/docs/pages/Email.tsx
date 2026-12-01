@@ -993,6 +993,14 @@ export function Email() {
         your side has sent a message there since the draft was written, so an employee doesn&apos;t
         chase or send a reply that was already given.
       </P>
+      <P>
+        For an employee with Revenue access, the first page also carries{" "}
+        <Code>accountFacts</Code>: the{" "}
+        <DocLink to="/docs/revenue#account-facts">Account facts</DocLink> of the accounts the
+        thread&apos;s outside people belong to, matched by their domain or a Contact&apos;s
+        address. Facts are dated and sourced, so the employee knows what colleagues already learned
+        about the customer before it replies or asks anyone.
+      </P>
 
       <H3 id="signature-notices">Reading e-signature notices</H3>
       <P>

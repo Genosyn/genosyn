@@ -14,6 +14,7 @@ import {
   type MailParty,
   type RelatedThread,
 } from "./mail/relatedActivity.js";
+import { accountFactsFor, type AccountFactBrief, type AccountFactSheet } from "./accountFacts.js";
 
 /**
  * What happened with the people a Decision is about.
@@ -41,11 +42,22 @@ import {
 export type DecisionRelatedThread = RelatedThread & { afterAsked: boolean };
 export type DecisionRelatedEnvelope = EsignEnvelope & { afterAsked: boolean };
 
+export type DecisionRelatedFact = AccountFactBrief & { afterAsked: boolean };
+export type DecisionRelatedFacts = Omit<AccountFactSheet, "facts"> & {
+  facts: DecisionRelatedFact[];
+};
+
 export type DecisionRelatedActivity = {
   /** The outside people (domains, or addresses for free mail) the Decision is about. */
   parties: MailParty[];
   signatures: DecisionRelatedEnvelope[];
   threads: DecisionRelatedThread[];
+  /**
+   * What the company knows about the accounts it names (`accountFacts.ts`),
+   * found by those people and by an account's name in the question. Empty for
+   * a reader without Revenue access.
+   */
+  accountFacts: DecisionRelatedFacts[];
   /**
    * True when a person should look before answering: something happened after
    * the question was asked, or an envelope it may be about has ended (completed,
@@ -60,6 +72,9 @@ export const DECISION_ACTIVITY_LOOKBACK_MS = 45 * 24 * 60 * 60_000;
 export const INTAKE_THREAD_WINDOW_MS = 30 * 24 * 60 * 60_000;
 const MAX_THREADS = 4;
 const MAX_ENVELOPES = 4;
+/** Accounts, and current facts on each, beside one question. */
+const MAX_FACT_ACCOUNTS = 2;
+const MAX_FACTS_PER_ACCOUNT = 6;
 
 type DecisionText = {
   title: string;
@@ -69,8 +84,10 @@ type DecisionText = {
   options?: Array<{ label: string; detail?: string | null }>;
 };
 
-/** Addresses on the source thread, other than an e-signature service's. */
-async function threadAddresses(mailThreadId: string | null | undefined): Promise<string[]> {
+/** Addresses on a thread, other than an e-signature service's. */
+export async function mailThreadAddresses(
+  mailThreadId: string | null | undefined,
+): Promise<string[]> {
   if (!mailThreadId) return [];
   const rows = await AppDataSource.getRepository(MailMessage).find({
     where: { threadId: mailThreadId },
@@ -95,7 +112,7 @@ export async function decisionParties(
     text.body,
     ...(text.options ?? []).flatMap((option) => [option.label, option.detail]),
   );
-  return outsidePartiesOf([...written, ...(await threadAddresses(mailThreadId))], self);
+  return outsidePartiesOf([...written, ...(await mailThreadAddresses(mailThreadId))], self);
 }
 
 const ENDED = new Set(["completed", "declined", "voided"]);
@@ -114,30 +131,51 @@ export async function relatedActivityForParties(args: {
   threadsAfter?: Date | null;
   /** Threads the asker is already working, such as the email it was handed. */
   excludeThreadIds?: string[];
+  /**
+   * Read the named accounts' facts too, matching an account by name in this
+   * text as well as by the parties. Omitted for a reader without Revenue access.
+   */
+  facts?: { text: string } | null;
 }): Promise<DecisionRelatedActivity | null> {
-  if (args.parties.length === 0 || args.accountIds.length === 0) return null;
+  const mail = args.parties.length > 0 && args.accountIds.length > 0;
+  if (!mail && !args.facts) return null;
   const since = new Date(args.askedAt.getTime() - DECISION_ACTIVITY_LOOKBACK_MS);
-  const [threads, envelopes] = await Promise.all([
-    findRelatedThreads({
-      companyId: args.companyId,
-      accountIds: args.accountIds,
-      parties: args.parties,
-      self: args.self,
-      excludeThreadIds: args.excludeThreadIds,
-      since,
-      after: args.threadsAfter ?? null,
-      limit: MAX_THREADS,
-    }),
-    findEsignEnvelopes({
-      companyId: args.companyId,
-      accountIds: args.accountIds,
-      self: args.self,
-      parties: args.parties,
-      since,
-      limit: MAX_ENVELOPES,
-    }),
+  const [threads, envelopes, sheets] = await Promise.all([
+    mail
+      ? findRelatedThreads({
+          companyId: args.companyId,
+          accountIds: args.accountIds,
+          parties: args.parties,
+          self: args.self,
+          excludeThreadIds: args.excludeThreadIds,
+          since,
+          after: args.threadsAfter ?? null,
+          limit: MAX_THREADS,
+        })
+      : Promise.resolve([]),
+    mail
+      ? findEsignEnvelopes({
+          companyId: args.companyId,
+          accountIds: args.accountIds,
+          self: args.self,
+          parties: args.parties,
+          since,
+          limit: MAX_ENVELOPES,
+        })
+      : Promise.resolve({ envelopes: [] as EsignEnvelope[] }),
+    args.facts
+      ? accountFactsFor({
+          companyId: args.companyId,
+          parties: args.parties,
+          text: args.facts.text,
+          limitAccounts: MAX_FACT_ACCOUNTS,
+          perAccount: MAX_FACTS_PER_ACCOUNT,
+          // Evidence only: a failed lookup never costs the rest.
+        }).catch(() => [] as AccountFactSheet[])
+      : Promise.resolve([] as AccountFactSheet[]),
   ]);
-  if (threads.length === 0 && envelopes.envelopes.length === 0) return null;
+  if (threads.length === 0 && envelopes.envelopes.length === 0 && sheets.length === 0)
+    return null;
   const asked = args.askedAt.getTime();
   const after = (at: string | null) => at !== null && new Date(at).getTime() > asked;
   const signatures = envelopes.envelopes.map((envelope) => ({
@@ -145,14 +183,25 @@ export async function relatedActivityForParties(args: {
     afterAsked: after(envelope.at),
   }));
   const related = threads.map((thread) => ({ ...thread, afterAsked: after(thread.lastMessageAt) }));
+  const accountFacts = sheets.map((sheet) => ({
+    ...sheet,
+    facts: sheet.facts.map((fact) => ({ ...fact, afterAsked: after(fact.recordedAt) })),
+  }));
   return {
     parties: args.parties,
     signatures,
     threads: related,
+    accountFacts,
     attention:
       signatures.some((envelope) => envelope.afterAsked || ENDED.has(envelope.status)) ||
-      related.some((thread) => thread.afterAsked),
+      related.some((thread) => thread.afterAsked) ||
+      accountFacts.some((sheet) => sheet.facts.some((fact) => fact.afterAsked)),
   };
+}
+
+/** The words an account is named by in a question: its title and short lines. */
+function factText(text: DecisionText): string {
+  return [text.title, text.summary ?? "", text.recommendation ?? ""].join("\n");
 }
 
 /**
@@ -168,9 +217,11 @@ export async function relatedActivityForQuestion(args: {
   accountIds: string[];
   text: DecisionText;
   mailThreadId?: string | null;
+  /** Whether the asker may read Account facts (Revenue read access). */
+  withAccountFacts?: boolean;
   now?: Date;
 }): Promise<DecisionRelatedActivity | null> {
-  if (args.accountIds.length === 0) return null;
+  if (args.accountIds.length === 0 && !args.withAccountFacts) return null;
   const self = await loadCompanySelf(args.companyId);
   const parties = await decisionParties(args.text, args.mailThreadId, self);
   const now = args.now ?? new Date();
@@ -182,11 +233,14 @@ export async function relatedActivityForQuestion(args: {
     askedAt: now,
     threadsAfter: new Date(now.getTime() - INTAKE_THREAD_WINDOW_MS),
     excludeThreadIds: args.mailThreadId ? [args.mailThreadId] : [],
+    facts: args.withAccountFacts ? { text: factText(args.text) } : null,
   });
   if (!activity) return null;
+  // What colleagues recorded about the account is the plainest answer of all.
   const settling =
     activity.signatures.length > 0 ||
-    activity.threads.some((thread) => thread.lastFrom?.side === "us");
+    activity.threads.some((thread) => thread.lastFrom?.side === "us") ||
+    activity.accountFacts.length > 0;
   return settling ? activity : null;
 }
 
@@ -210,9 +264,16 @@ export async function relatedActivityForDecision(
     | "mailThreadId"
     | "createdAt"
   >,
-  args: { accountIds: string[]; self?: CompanySelf; now?: Date; cacheKey?: string },
+  args: {
+    accountIds: string[];
+    self?: CompanySelf;
+    now?: Date;
+    cacheKey?: string;
+    /** False for a reader without Revenue access; Members read Revenue. */
+    withAccountFacts?: boolean;
+  },
 ): Promise<DecisionRelatedActivity | null> {
-  const key = `${args.cacheKey ?? "members"}:${decision.id}`;
+  const key = `${args.cacheKey ?? "members"}:${args.withAccountFacts === false ? "mail" : "facts"}:${decision.id}`;
   const now = (args.now ?? new Date()).getTime();
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_TTL_MS) return hit.value;
@@ -247,6 +308,10 @@ export async function relatedActivityForDecision(
     parties,
     self,
     askedAt: decision.createdAt,
+    facts:
+      args.withAccountFacts === false
+        ? null
+        : { text: factText({ title: decision.title, summary: decision.summary, recommendation: decision.recommendation }) },
   });
   if (cache.size >= CACHE_MAX) {
     const oldest = cache.keys().next().value;
@@ -281,10 +346,17 @@ export function relatedActivityHoldNote(activity: DecisionRelatedActivity): stri
       `Your company wrote last on ${ours.length === 1 ? "a thread" : `${ours.length} threads`} with these people.`,
     );
   }
+  const facts = activity.accountFacts.reduce((count, sheet) => count + sheet.facts.length, 0);
+  const mail = activity.signatures.length > 0 || activity.threads.length > 0;
   return [
-    "Nothing was stacked yet. The mailbox has recent activity with the people this question names" +
-      (parts.length > 0 ? `: ${parts.join(" ")}` : ".") +
-      " Read it (get_mail_thread with each threadId) before asking a person: it may already answer the question — a reply sent from another thread, a document already signed.",
+    (mail
+      ? "Nothing was stacked yet. The mailbox has recent activity with the people this question names" +
+        (parts.length > 0 ? `: ${parts.join(" ")}` : ".") +
+        " Read it (get_mail_thread with each threadId) before asking a person: it may already answer the question — a reply sent from another thread, a document already signed."
+      : "Nothing was stacked yet.") +
+      (facts > 0
+        ? ` Colleagues recorded ${facts === 1 ? "a fact" : `${facts} facts`} about ${activity.accountFacts.map((sheet) => sheet.account).join(" and ")} (accountFacts): read them first — a fact may already answer the question.`
+        : ""),
     "If it settles the question, don't ask: correct your Workstream and notes, and stop. If the question still stands, call request_decision again with the same question and relatedActivityChecked: true, and say in the body what you checked.",
   ].join(" ");
 }

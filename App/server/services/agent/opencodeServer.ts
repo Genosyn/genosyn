@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { createServer as createPortReservation } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { Config } from "@opencode-ai/sdk/v2";
+import { withAgentPromptFile } from "./opencodeConfig.js";
 
 const require = createRequire(import.meta.url);
 export const OPENCODE_START_TIMEOUT_MS = 90_000;
@@ -102,12 +103,20 @@ export type OpenCodeServer = {
   directory: string;
   authorization: string;
   processId?: number;
+  /** True when the agent's prompt carries the turn's system prompt (`agentPrompt`). */
+  agentPrompt?: boolean;
   exited: Promise<never>;
   close(): Promise<void>;
 };
 
 type OpenCodeServerOptions = {
   config: Config;
+  /**
+   * The turn's whole system prompt, written into this server's own home and
+   * loaded as its agent's prompt, so it reaches every request — including
+   * the ones after OpenCode compacts the conversation (`withAgentPromptFile`).
+   */
+  agentPrompt?: string;
   cwd?: string;
   toolEnv?: Record<string, string>;
   bashTimeoutMs?: number;
@@ -156,6 +165,16 @@ export async function launchOpenCodeServer(
         mkdir(path.join(home, name), { mode: 0o700 }),
       ),
     );
+    // Outside every directory OpenCode reads on its own (config, data, the
+    // workspace), so only the reference in the config loads it.
+    let config = args.config;
+    if (args.agentPrompt !== undefined) {
+      const promptDir = path.join(home, "prompt");
+      await mkdir(promptDir, { mode: 0o700 });
+      const promptFile = path.join(promptDir, "system.md");
+      await writeFile(promptFile, args.agentPrompt, { mode: 0o600 });
+      config = withAgentPromptFile(config, promptFile);
+    }
     const packagePath = require.resolve("opencode-ai/package.json");
     const packageJson = JSON.parse(await readFile(packagePath, "utf8")) as {
       bin: { opencode: string };
@@ -168,7 +187,7 @@ export async function launchOpenCodeServer(
         cwd: home,
         env: openCodeEnvironment({
           home,
-          config: args.config,
+          config,
           password,
           toolEnv: args.toolEnv,
           bashTimeoutMs: args.bashTimeoutMs,
@@ -242,6 +261,7 @@ export async function launchOpenCodeServer(
       directory,
       authorization: `Basic ${Buffer.from(`genosyn:${password}`).toString("base64")}`,
       processId: proc.pid,
+      agentPrompt: args.agentPrompt !== undefined,
       exited,
       async close() {
         if (closed) return;

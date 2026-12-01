@@ -28,6 +28,7 @@ import {
   type DecisionRelatedActivity,
 } from "./decisionRelatedActivity.js";
 import { employeeReadableMailboxIds } from "./mail/relatedActivity.js";
+import { hasRevenueAccess } from "./revenue/grants.js";
 
 /**
  * The one door an AI Employee's question comes through on its way to the
@@ -202,11 +203,15 @@ async function questionActivity(args: {
   employeeId: string;
   params: RaiseDecisionParams;
 }): Promise<DecisionRelatedActivity | null> {
-  const accountIds = await employeeReadableMailboxIds(args.companyId, args.employeeId);
-  if (accountIds.length === 0) return null;
+  const [accountIds, withAccountFacts] = await Promise.all([
+    employeeReadableMailboxIds(args.companyId, args.employeeId),
+    hasRevenueAccess(args.employeeId, "read"),
+  ]);
+  if (accountIds.length === 0 && !withAccountFacts) return null;
   return relatedActivityForQuestion({
     companyId: args.companyId,
     accountIds,
+    withAccountFacts,
     text: {
       title: args.params.title,
       summary: args.params.summary,

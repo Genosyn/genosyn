@@ -133,6 +133,18 @@ export function Decisions() {
         withdraws a question the world has settled.
       </P>
       <P>
+        The card also shows what colleagues recorded about the accounts the question names — found
+        by those people, and by an account&apos;s name in the question — as{" "}
+        <DocLink to="/docs/revenue#account-facts">Account facts</DocLink>: a quiet line with the
+        newest one, amber when it was recorded after the question was asked, and{" "}
+        <Strong>What colleagues recorded</Strong> in <Strong>Details</Strong>. An employee with
+        Revenue access reads them before a question reaches the stack: if the account&apos;s facts
+        or the mailbox may already answer it, the question is held once with them, and asked again
+        only if it still stands. Your answer to a question about one account — a choice, or a
+        dismissal as <em>Already done</em> or with its facts wrong and a note — is kept as a fact on
+        that account, so the next employee doesn&apos;t ask it.
+      </P>
+      <P>
         When several emails are waiting they gather under one heading, such as{" "}
         <Strong>3 emails to review</Strong>; several work plans do the same. Each one keeps its own
         buttons — a group never sends or approves two at once. To clear several items together, see{" "}

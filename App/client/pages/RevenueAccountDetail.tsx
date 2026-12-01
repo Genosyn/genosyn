@@ -4,6 +4,7 @@ import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom
 
 import { Breadcrumbs } from "../components/AppShell";
 import { RecordHistory } from "../components/RecordHistory";
+import { AccountFactsPanel } from "../components/revenue/AccountFactsPanel";
 import { AccountMergeModal } from "../components/revenue/AccountMergeModal";
 import { RevenueCustomFieldsPanel } from "../components/revenue/RevenueCustomFieldsPanel";
 import { RevenueDocumentsPanel } from "../components/revenue/RevenueDocumentsPanel";
@@ -387,6 +388,10 @@ export default function RevenueAccountDetail() {
             )}
           </section>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <AccountFactsPanel companyId={company.id} accountId={account.id} />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">

@@ -22,6 +22,7 @@ import {
   type OpenCodeServer,
 } from "./opencodeServer.js";
 import {
+  openCodeAgentPrompt,
   runOpenCodeSession,
   SILENT_STOP_NUDGE,
   SILENT_STOP_NUDGES,
@@ -44,6 +45,8 @@ type ParallelToolCalls = { parallel: ToolCall[] };
 type Rejection = { reject: { status: number; body: Record<string, unknown> } };
 /** A reply that thinks first and shows it: a summary, Claude's thinking, or reasoning_content. */
 type ThinkingReply = { thinking: string; text: string };
+/** A text reply whose usage reports a prompt this large, the way a long Run's step does. */
+type LargePromptReply = { say: string; promptTokens: number };
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
 const imageMessages: AgentMessage[] = [
@@ -102,6 +105,7 @@ async function fakeProvider(
     | ParallelToolCalls
     | Rejection
     | ThinkingReply
+    | LargePromptReply
     | "hang",
 ) {
   const requests: { url: string; auth?: string; body: Record<string, unknown> }[] = [];
@@ -166,7 +170,8 @@ function chatResponse(
     | TruncatedReply
     | ReasoningOnlyReply
     | ParallelToolCalls
-    | ThinkingReply,
+    | ThinkingReply
+    | LargePromptReply,
 ) {
   const send = (
     delta: Record<string, unknown>,
@@ -190,6 +195,13 @@ function chatResponse(
   } else if ("truncated" in value) {
     send({ role: "assistant", content: value.truncated });
     send({}, "length", { prompt_tokens: 29, completion_tokens: 8192, total_tokens: 8221 });
+  } else if ("say" in value) {
+    send({ role: "assistant", content: value.say });
+    send({}, "stop", {
+      prompt_tokens: value.promptTokens,
+      completion_tokens: 5,
+      total_tokens: value.promptTokens + 5,
+    });
   } else {
     const calls = "parallel" in value ? value.parallel : [value];
     send({
@@ -481,6 +493,86 @@ test(
       assertWireImage(fixture.requests[0].body, "custom");
       assert.ok(usage.length >= 1);
     } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "pinned OpenCode keeps the employee's system prompt after it compacts the conversation",
+  { timeout: 240_000 },
+  async () => {
+    // OpenCode carries on after a compaction with a synthetic "Continue if you
+    // have next steps" message of its own, and takes the session's system
+    // prompt from the latest user message. Sent with the request, the prompt
+    // stopped at the compaction; as the agent's prompt it reaches every request.
+    const marker = "Soul marker 7c1f: you are Jo, the account manager.";
+    const fixture = await fakeProvider((_body, index) =>
+      index === 0
+        ? { say: "Read the first batch.", promptTokens: 30_000 }
+        : index === 1
+          ? "Summary: the first batch is read; the second is next."
+          : "Finished the second batch.",
+    );
+    const model: OpenCodeModel = {
+      id: "fixture",
+      provider: "custom",
+      apiKey: "upstream-private-key",
+      baseURL: fixture.baseURL,
+      contextWindow: 32_000,
+    };
+    const params: OpenCodeTurnParams = {
+      model: {
+        provider: model.provider,
+        model: model.id,
+        contextWindow: model.contextWindow,
+      } as AIModel,
+      system: marker,
+      messages: [{ role: "user", content: [{ type: "text", text: "Work through both batches" }] }],
+      registry: residentOnlyRegistry([]),
+      maxSteps: 6,
+      signal: AbortSignal.timeout(200_000),
+    };
+    const gate = new OpenCodeToolGate(params.signal);
+    const bridge = await serveOpenCodeTools({ ...params, beforeCall: (name) => gate.enter(name) });
+    const proxy = await serveOpenCodeModel(model, params.signal);
+    let server: OpenCodeServer | undefined;
+    try {
+      server = await startOpenCodeServer({
+        config: buildOpenCodeConfig({
+          model: proxy.model,
+          maxSteps: params.maxSteps,
+          nativeCoding: false,
+          mcp: bridge,
+          thinking: turnThinking(params),
+        }),
+        agentPrompt: openCodeAgentPrompt(params),
+        signal: params.signal,
+      });
+      const result = await runOpenCodeSession(server, model.id, params, gate);
+      const system = (index: number) =>
+        JSON.stringify(
+          (fixture.requests[index].body.messages as Array<{ role: string }>).filter(
+            (message) => message.role === "system",
+          ),
+        );
+      // The work, the compaction's own summary, then the work after it.
+      assert.equal(fixture.requests.length, 3);
+      assert.ok(system(0).includes(marker));
+      assert.match(JSON.stringify(fixture.requests[2].body), /Continue if you have next steps/);
+      assert.ok(system(2).includes(marker), "the system prompt outlives the compaction");
+      assert.ok(system(2).includes("genosyn_ prefix"), "so do the runtime's tool rules");
+      assert.equal(
+        system(0).split(marker).length - 1,
+        1,
+        "the system prompt is said once, not once per message",
+      );
+      assert.match(result.finalText, /Finished the second batch/);
+    } finally {
+      gate.close();
+      await server?.close();
+      await proxy.close();
+      await bridge.close();
       await fixture.close();
     }
   },

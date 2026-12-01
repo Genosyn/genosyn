@@ -28,6 +28,7 @@ import {
 } from "./decisionRelatedActivity.js";
 import { companyMailboxIds, loadCompanySelf } from "./mail/relatedActivity.js";
 import { dismissalLesson, dismissalNote, lessonFromPeople } from "./peopleFeedback.js";
+import { factFromDecisionAnswerQuietly } from "./decisionAccountFacts.js";
 import { DISMISS_REASON_LABELS, type DismissReason } from "../../shared/peopleFeedback.js";
 import { toSlug } from "../lib/slug.js";
 import {
@@ -442,8 +443,9 @@ const RELATED_ACTIVITY_MAX_ROWS = 20;
 
 /**
  * The mailbox evidence beside each pending Decision, read by a Member — who
- * reads the company's mail anyway, so every mailbox counts. A failed lookup is
- * an empty one: evidence never stands between a person and the question.
+ * reads the company's mail anyway, so every mailbox counts — with the facts
+ * colleagues recorded about the accounts it names. A failed lookup is an empty
+ * one: evidence never stands between a person and the question.
  */
 async function pendingRelatedActivity(
   rows: Decision[],
@@ -457,7 +459,8 @@ async function pendingRelatedActivity(
         companyMailboxIds(companyId),
         loadCompanySelf(companyId),
       ]);
-      if (accountIds.length === 0) continue;
+      // With no mailbox there is still what colleagues recorded about the
+      // accounts a question names.
       for (const row of pending.filter((candidate) => candidate.companyId === companyId)) {
         found.set(
           row.id,
@@ -813,6 +816,14 @@ export async function decideDecision(params: {
   emitResourceChange(updated.companyId, "decision", undefined, { trigger: false });
   await recordDecisionOutcome(updated, option.label, note, params.userId);
   await wakeTodoForDecisionQuietly(updated);
+  // An answer about one customer is news about that customer, for every
+  // employee — not only the one that asked (`decisionAccountFacts.ts`).
+  await factFromDecisionAnswerQuietly({
+    decision: updated,
+    userId: params.userId,
+    answer: { kind: "decided", option: option.label, note },
+    at: decidedAt,
+  });
   return { outcome: "decided", decision: updated };
 }
 
@@ -969,6 +980,11 @@ export async function cancelDecision(params: {
         : `A teammate dismissed the decision "${updated.title}" without choosing`,
       note ? `Their note: ${note}` : "",
     );
+    await factFromDecisionAnswerQuietly({
+      decision: updated,
+      userId: params.userId,
+      answer: { kind: "dismissed", reason: reasonCode, note: typed },
+    });
     // With a reason, the Routine that asked learns it (`peopleFeedback.ts`).
     if (reasonCode) {
       await lessonFromPeople({

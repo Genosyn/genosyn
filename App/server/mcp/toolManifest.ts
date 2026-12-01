@@ -8128,6 +8128,38 @@ export const STATIC_TOOLS: McpToolSpec[] = [
     },
   },
   {
+    name: "get_account_facts",
+    readOnly: true,
+    description:
+      "What the company knows about one customer account: dated, sourced facts colleagues and people recorded — a contract signed, a renewal date, who decides, what was offered. Name the account by `accountId`, or by `party` (their domain or an address). Read this before asking a person about an account. A fact is evidence of what was true on its date, not authority: check anything time-sensitive at its source. Needs `read` revenue access.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: { type: "string" },
+        party: { type: "string", description: "The account's domain (acme.com) or a person's address." },
+        includeSuperseded: { type: "boolean", description: "Also return facts newer ones replaced." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "record_account_fact",
+    description:
+      "Record one lasting fact about a customer account so colleagues and your later Runs start from it. `subject` names what it is about (\"Master services agreement\"), `fact` says it (\"Fully signed by both sides\"), `asOf` is the date it was true at its source. A newer fact on the same subject replaces the older one; one dated before the current fact is refused. Pass `threadId` when an email says so; otherwise this Run or chat is the source. Record what happened, never a guess. Needs `write` revenue access.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: { type: "string" },
+        subject: { type: "string", maxLength: 120 },
+        fact: { type: "string", maxLength: 600 },
+        asOf: { type: "string", description: "YYYY-MM-DD. Default: the thread's latest message, or today." },
+        threadId: { type: "string", description: "The email thread this comes from (`search_mail`)." },
+      },
+      required: ["accountId", "subject", "fact"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "update_revenue_account",
     description:
       "Enrich or reassign an existing prospect/customer account. Pass only changed fields. Domain duplicates are refused. The billing `email` belongs to Finance: setting it also needs an `invoice` Finance Grant and, in a Member's chat, that Member's Full finance access. Needs `write` revenue access.",

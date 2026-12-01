@@ -520,6 +520,16 @@ export function Models() {
         app-server manages context for subscription models.
       </P>
       <P>
+        When OpenCode compacts a long conversation into a summary, the employee&apos;s whole system
+        prompt — its Soul, Memory, Skills, Policies and, in a Run, the Routine&apos;s brief — stays:
+        Genosyn gives it to OpenCode as the prompt of the agent it runs, which goes with every
+        request. A known window also sizes each Run: once a Run&apos;s conversation has filled half
+        the room the window leaves after its opening brief, its next saved checkpoint hands the
+        work to a fresh Run with a short conversation (see{" "}
+        <DocLink to="/docs/routines#continuations">continuations</DocLink>). With no known window,
+        only the two-million-token batch applies, so set the window on a self-hosted model.
+      </P>
+      <P>
         Genosyn probes the context window when a model connects or changes, and every three hours
         afterward.
         Open <Strong>Advanced</Strong> on the model card to see the result. If your endpoint does

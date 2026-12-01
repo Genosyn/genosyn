@@ -5,7 +5,10 @@ import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { DecisionContextSections } from "@/components/decisions/DecisionContext";
 import { DecisionPickup } from "@/components/decisions/DecisionPickup";
 import { DecisionSourceLine } from "@/components/decisions/DecisionSource";
-import { DecisionActivityList } from "@/components/decisions/DecisionActivity";
+import {
+  DecisionAccountFacts,
+  DecisionActivityList,
+} from "@/components/decisions/DecisionActivity";
 import { DetailSection, DetailsPanel } from "@/components/decisions/StackRow";
 import { answeredBy } from "@/components/decisions/stackStatus";
 import { formatRelative } from "@/components/decisions/relative";
@@ -63,11 +66,23 @@ export function DecisionDetails({
           <DecisionPickup decision={decision} />
         </DetailSection>
       )}
-      {decision.status === "pending" && decision.relatedActivity && (
-        <DetailSection title="Mail with these people">
-          <DecisionActivityList company={company} activity={decision.relatedActivity} />
-        </DetailSection>
-      )}
+      {decision.status === "pending" &&
+        decision.relatedActivity &&
+        (decision.relatedActivity.signatures.length > 0 ||
+          decision.relatedActivity.threads.length > 0) && (
+          <DetailSection title="Mail with these people">
+            <DecisionActivityList company={company} activity={decision.relatedActivity} />
+          </DetailSection>
+        )}
+      {decision.status === "pending" &&
+        (decision.relatedActivity?.accountFacts?.length ?? 0) > 0 && (
+          <DetailSection title="What colleagues recorded">
+            <DecisionAccountFacts
+              company={company}
+              sheets={decision.relatedActivity!.accountFacts!}
+            />
+          </DetailSection>
+        )}
       {context.reason && (
         <DetailSection title="Why it needs you">
           <ChatMarkdown content={context.reason} />

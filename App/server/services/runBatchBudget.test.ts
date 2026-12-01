@@ -4,6 +4,7 @@ import {
   createRunBatchNotice,
   RUN_BATCH_TOKEN_TARGET,
   runBatchBrief,
+  runWorkingWindow,
   shouldYieldRunBatch,
 } from "./runBatchBudget.js";
 import {
@@ -215,7 +216,7 @@ for (const count of [0, 1, 2]) {
     assert.match(brief, /subject to the existing progress, review and time rules/);
     assert.match(
       brief,
-      /Once this Run uses 2,000,000 tokens, a successful continue checkpoint can hand the work to a fresh Run automatically/,
+      /Once this Run uses 2,000,000 tokens, or its conversation fills half the room its AI Model's context window leaves after this brief, a successful continue checkpoint can hand the work to a fresh Run automatically/,
     );
     assert.match(brief, /If the call returns control, keep working on the next useful step/);
     assert.match(brief, /2026-09-28T12:35:53\.038Z \(UTC\)/);
@@ -374,4 +375,60 @@ test("a long Run is reminded to checkpoint once a fresh Run could take over", ()
   canHandOff = true;
   assert.equal(notice({ canCheckpoint: false }), null, "a delegated worker cannot checkpoint");
   assert.match(notice({ canCheckpoint: true }) ?? "", /5\.0M tokens/);
+});
+
+// A Run on a 32K model resent its conversation at the edge of the window for
+// dozens of steps before the 2M total came due, compacting in between.
+test("a Run's working window is half the room its model's window leaves after the opening prompt", () => {
+  assert.equal(runWorkingWindow(32_000, 12_000), 22_000);
+  assert.equal(runWorkingWindow(1_000_000, 40_000), 520_000);
+  assert.equal(runWorkingWindow(null, 12_000), null, "no window, no working window");
+  assert.equal(runWorkingWindow(32_000, null), null, "nothing measured yet");
+  assert.equal(runWorkingWindow(32_000, 40_000), null, "a fresh Run would start no smaller");
+});
+
+test("a continue checkpoint hands off at the working window, long before the 2M total", () => {
+  const small = { ...boundary, tokensThisRun: 150_000 };
+  assert.equal(
+    shouldYieldRunBatch({ ...small, contextFill: { promptTokens: 22_000, workingWindow: 22_000 } }),
+    true,
+  );
+  assert.equal(
+    shouldYieldRunBatch({ ...small, contextFill: { promptTokens: 21_999, workingWindow: 22_000 } }),
+    false,
+    "below the working window the Run keeps its conversation",
+  );
+  assert.equal(
+    shouldYieldRunBatch({ ...small, contextFill: { promptTokens: 90_000, workingWindow: null } }),
+    false,
+    "an unknown window leaves only the 2M total",
+  );
+  assert.equal(
+    shouldYieldRunBatch({
+      ...small,
+      contextFill: { promptTokens: 22_000, workingWindow: 22_000 },
+      canContinue: false,
+    }),
+    false,
+    "the window never bypasses review or the continuation rules",
+  );
+});
+
+test("past the working window the reminder speaks of the window, and comes back as it fills", () => {
+  let fill = { promptTokens: 18_000, workingWindow: 22_000, contextWindow: 32_000 };
+  const notice = createRunBatchNotice({
+    tokens: () => 200_000,
+    canHandOff: () => true,
+    context: () => fill,
+  });
+  assert.equal(notice({ canCheckpoint: true }), null, "inside the working window");
+  fill = { ...fill, promptTokens: 22_500 };
+  assert.match(
+    notice({ canCheckpoint: true }) ?? "",
+    /^\[Progress check\] This Run's conversation is now 22,500 tokens, 70% of this AI Model's context window.*save a continue checkpoint/,
+  );
+  fill = { ...fill, promptTokens: 25_000 };
+  assert.equal(notice({ canCheckpoint: true }), null, "not again on the next tool result");
+  fill = { ...fill, promptTokens: 27_300 };
+  assert.match(notice({ canCheckpoint: true }) ?? "", /27,300 tokens, 85%/);
 });

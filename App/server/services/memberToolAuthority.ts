@@ -225,6 +225,8 @@ const MEMBER_TOOLS = [
   "list_revenue_accounts",
   "create_revenue_account",
   "get_revenue_account",
+  "get_account_facts",
+  "record_account_fact",
   "update_revenue_account",
   "archive_revenue_account",
   "merge_revenue_accounts",

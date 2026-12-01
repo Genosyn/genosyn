@@ -973,12 +973,57 @@ export type DecisionRelatedThread = {
   afterAsked: boolean;
 };
 
+/** One Account fact beside a Decision (`services/accountFacts.ts`). */
+export type DecisionRelatedFact = {
+  subject: string;
+  fact: string;
+  /** YYYY-MM-DD: when it was true at its source. */
+  asOf: string;
+  /** The source, as the server labels it. */
+  source: string;
+  recordedBy: string;
+  recordedAt: string;
+  afterAsked: boolean;
+};
+
+/** An account a Decision names, with its current facts. */
+export type DecisionRelatedFacts = {
+  accountId: string;
+  account: string;
+  facts: DecisionRelatedFact[];
+  /** Current facts beyond the ones shown. */
+  more: number;
+};
+
 export type DecisionRelatedActivity = {
   parties: string[];
   signatures: DecisionRelatedEnvelope[];
   threads: DecisionRelatedThread[];
-  /** Something happened after it was asked, or an envelope it may be about has ended. */
+  /** What colleagues recorded about the accounts it names; absent on older answers. */
+  accountFacts?: DecisionRelatedFacts[];
+  /**
+   * Something happened after it was asked — mail, a fact recorded — or an
+   * envelope it may be about has ended.
+   */
   attention: boolean;
+};
+
+/** One fact on an account's sheet, as the Revenue account page shows it. */
+export type AccountFact = {
+  id: string;
+  customerId: string;
+  subject: string;
+  fact: string;
+  asOf: string;
+  source: {
+    kind: "email" | "decision" | "run" | "todo" | "conversation" | "member";
+    id: string | null;
+    label: string;
+  };
+  recordedBy: { kind: "employee" | "member"; id: string; name: string } | null;
+  recordedAt: string;
+  supersededAt: string | null;
+  supersededById: string | null;
 };
 
 /**

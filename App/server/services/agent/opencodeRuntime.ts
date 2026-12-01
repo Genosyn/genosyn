@@ -14,6 +14,7 @@ import {
   buildOpenCodeConfig,
   openCodePromptParts,
   OPENCODE_AGENT,
+  OPENCODE_AGENT_PROMPT,
   openCodeProviderId,
   OPENCODE_NATIVE_PERMISSIONS,
   resolveOpenCodeModel,
@@ -109,6 +110,23 @@ export function turnWaitsForModel(
   return params.waitForModel ?? params.maxSteps === null;
 }
 
+/** The turn's system prompt, with what this runtime changes about its tools. */
+export function openCodeSystemPrompt(
+  params: Pick<OpenCodeTurnParams, "system" | "nativeCoding">,
+): string {
+  return `${params.system}\n\nGenosyn company tool names have a genosyn_ prefix in this runtime. When the instructions name a Genosyn tool such as find_tools or repository_read_file, call genosyn_find_tools or genosyn_repository_read_file. A Genosyn tool the instructions name that is not in your tool list is still available: run it with genosyn_call_tool and its original unprefixed name, after genosyn_find_tools if you need its arguments; calling it as genosyn_<name> fails. Conversation history is supplied as labelled records; continue the current request without replaying recorded actions.${params.nativeCoding ? "\nFor native coding, older Skills may name read_file, write_file, edit_file, or list_dir. Their OpenCode equivalents are read (filePath), write (filePath, content), edit (filePath, oldString, newString), and list (path). Native glob and grep use pattern and an optional path; bash uses command and description. Follow each available tool's actual schema. These native tools have no genosyn_ prefix." : ""}`;
+}
+
+/**
+ * The agent prompt a turn's server loads (`withAgentPromptFile`): the agent's
+ * own line, then the turn's system prompt, so it survives compaction.
+ */
+export function openCodeAgentPrompt(
+  params: Pick<OpenCodeTurnParams, "system" | "nativeCoding">,
+): string {
+  return `${OPENCODE_AGENT_PROMPT}\n\n${openCodeSystemPrompt(params)}`;
+}
+
 /** The turn's thinking level as OpenCode model options (`thinkingParams.ts`). */
 export function turnThinking(
   params: Pick<OpenCodeTurnParams, "model" | "effort" | "reasoningSummaries">,
@@ -165,6 +183,7 @@ export async function runOpenCodeTurn(params: OpenCodeTurnParams): Promise<OpenC
         nativeCoding: params.nativeCoding ?? false,
         mcp: bridge,
       }),
+      agentPrompt: openCodeAgentPrompt(params),
       cwd: params.nativeCoding ? params.cwd : undefined,
       toolEnv: params.nativeCoding ? params.toolEnv : undefined,
       bashTimeoutMs: params.bashTimeoutMs,
@@ -361,7 +380,9 @@ async function runOpenCodeSessionWithClient(
     ]);
     if (streamError) throw streamError;
     if (params.signal?.aborted) return { finalText: "", steps: 0, stopReason: "aborted" };
-    const system = `${params.system}\n\nGenosyn company tool names have a genosyn_ prefix in this runtime. When the instructions name a Genosyn tool such as find_tools or repository_read_file, call genosyn_find_tools or genosyn_repository_read_file. A Genosyn tool the instructions name that is not in your tool list is still available: run it with genosyn_call_tool and its original unprefixed name, after genosyn_find_tools if you need its arguments; calling it as genosyn_<name> fails. Conversation history is supplied as labelled records; continue the current request without replaying recorded actions.${params.nativeCoding ? "\nFor native coding, older Skills may name read_file, write_file, edit_file, or list_dir. Their OpenCode equivalents are read (filePath), write (filePath, content), edit (filePath, oldString, newString), and list (path). Native glob and grep use pattern and an optional path; bash uses command and description. Follow each available tool's actual schema. These native tools have no genosyn_ prefix." : ""}`;
+    // A server started with the agent prompt already sends the system prompt
+    // with every request; sending it again here would say it twice.
+    const system = server.agentPrompt ? undefined : openCodeSystemPrompt(params);
     const prompt = async (parts: Array<TextPartInput | FilePartInput>): Promise<void> => {
       const response = await Promise.race([
         client.session
@@ -370,7 +391,7 @@ async function runOpenCodeSessionWithClient(
               sessionID,
               agent: OPENCODE_AGENT,
               model: { providerID, modelID: modelId },
-              system,
+              ...(system === undefined ? {} : { system }),
               parts,
             },
             { signal: promptController.signal },

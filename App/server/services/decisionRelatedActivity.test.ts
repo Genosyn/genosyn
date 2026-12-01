@@ -95,6 +95,7 @@ const activity: DecisionRelatedActivity = {
   parties: ["buyer.test"],
   signatures: [],
   threads: [],
+  accountFacts: [],
   attention: false,
 };
 

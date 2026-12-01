@@ -1425,9 +1425,14 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         original review window, and verify earlier changes before repeating a write or send. The
         five-record batch size applies to substantive review or processing. Compact inventory
         listings can use bounded pages supported by their tools, reducing the page size when a
-        response is truncated; captured IDs alone do not count as completed reviews. After a Run
-        uses about two million tokens, Genosyn ends the batch at its next actionable saved
-        checkpoint and continues in a fresh Run when time and continuations remain. During a
+        response is truncated; captured IDs alone do not count as completed reviews. A batch ends
+        at the next actionable saved checkpoint once the Run has used about two million tokens, or
+        once its conversation has filled half the room the AI Model&apos;s{" "}
+        <DocLink to="/docs/models#context-window">context window</DocLink> leaves after the
+        Run&apos;s opening brief, whichever comes first; the work then continues in a fresh Run when
+        time and continuations remain. On a 32K or 128K model that is well before the conversation
+        nears the limit, where it would be compacted into a summary. Past that point, tool results
+        remind the employee to save a checkpoint. During a
         continuation, that checkpoint must advance both its stable source position and its
         completed-work or next-step description beyond the previous Run. Saving the same position
         while still working keeps the current Run active; reaching the batch threshold alone does
@@ -1463,6 +1468,26 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         while protected files, expired event history, or work outside the available time still need
         attention. Resume saved work when its next step is actionable. A completed batch is only a
         successful Run when it meets the Routine&apos;s required scope.
+      </P>
+
+      <H3 id="last-run">Each Run starts where the last one left off</H3>
+      <P>
+        A Run&apos;s brief opens with what the previous Run of the same Routine concluded: when it
+        finished and how, its grade, the start of its final report, and the unfinished work and
+        next step from its saved checkpoint. A daily Routine starts from yesterday&apos;s findings
+        instead of working them out again from the mailbox. The report is the employee&apos;s own
+        earlier words, redacted and bounded, and the brief says so: a starting point, with anything
+        time-sensitive checked at its source. A continuation has its parent&apos;s checkpoint
+        instead, and a Run that handed off or was skipped is never the last Run. Each Run&apos;s
+        journal entry also says, in two sentences, what it reported, so the week of journal every
+        chat and Run reads says what each Run found, not only that it completed.
+      </P>
+      <P>
+        The Routine&apos;s brief — its name, instructions and acceptance criteria — is also part of
+        the Run&apos;s system prompt, which goes with every request to the AI Model. When a long
+        conversation is compacted to fit the model&apos;s context window, the brief and the
+        employee&apos;s Soul, Memory and Skills stay in view, with a reminder that nobody is reading
+        the Run as it happens, so it carries on rather than stopping to ask.
       </P>
 
       <H3 id="retries">Retries</H3>

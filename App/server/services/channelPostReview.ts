@@ -10,6 +10,7 @@ import { runRestrictedEmployeeAgent } from "./agent/runEmployee.js";
 import type { AgentTool } from "./agent/types.js";
 import { redactApprovalSummary } from "./approvalRedaction.js";
 import { decisionParties, relatedActivityForParties } from "./decisionRelatedActivity.js";
+import { hasRevenueAccess } from "./revenue/grants.js";
 import { jsonBoundedString } from "./mail/promptBounds.js";
 import { employeeReadableMailboxIds, loadCompanySelf } from "./mail/relatedActivity.js";
 import { resolveReviewerModel } from "./reviewerModel.js";
@@ -64,7 +65,10 @@ export type ChannelPostReviewOutcome =
     }
   | { outcome: "unreviewed"; cause: string };
 
-export type ReviewEvidence = { kind: "earlier_post" | "signature" | "thread"; text: string };
+export type ReviewEvidence = {
+  kind: "earlier_post" | "signature" | "thread" | "account_fact";
+  text: string;
+};
 
 export const CHANNEL_REVIEW_TIMEOUT_MS = 45_000;
 const REVIEW_MAX_STEPS = 3;
@@ -134,8 +138,13 @@ export async function gatherPostEvidence(args: {
     });
   }
 
-  const accountIds = await employeeReadableMailboxIds(args.companyId, args.employeeId);
-  if (accountIds.length > 0) {
+  const [accountIds, readsFacts] = await Promise.all([
+    employeeReadableMailboxIds(args.companyId, args.employeeId),
+    // An account's facts are Revenue records; the Reviewer's reason reaches
+    // the employee, so it cites only what the employee may read.
+    hasRevenueAccess(args.employeeId, "read").catch(() => false),
+  ]);
+  if (accountIds.length > 0 || readsFacts) {
     const self = await loadCompanySelf(args.companyId);
     const parties = await decisionParties({ title: args.content }, null, self);
     const activity = await relatedActivityForParties({
@@ -144,7 +153,19 @@ export async function gatherPostEvidence(args: {
       parties,
       self,
       askedAt: now,
+      facts: readsFacts ? { text: args.content } : null,
     });
+    for (const sheet of activity?.accountFacts ?? []) {
+      for (const fact of sheet.facts) {
+        evidence.push({
+          kind: "account_fact",
+          text: bounded(
+            `Account fact on ${sheet.account}, as of ${fact.asOf} (${fact.source}; recorded by ${fact.recordedBy}): ${fact.subject} — ${fact.fact}`,
+            EVIDENCE_TEXT_CHARS,
+          ),
+        });
+      }
+    }
     for (const envelope of activity?.signatures ?? []) {
       evidence.push({
         kind: "signature",
@@ -353,7 +374,7 @@ export function channelPostReviewSystemPrompt(stackEnabled: boolean): string {
           "ask — its purpose is to get a person to choose, approve, send, sign, reply, call or otherwise act: \"your call\", \"please confirm\", \"should we…\", \"please review and send\", a list of options to pick from. That belongs on the company's Decision stack, one question at a time, where it is answered in one click. A heads-up about something happening soon is not an ask unless it asks the person to do something.",
         ]
       : []),
-    "stale — a claim in it is contradicted by one of the numbered evidence items (cite the number): it says something is unsigned or unanswered when a notice or a newer message shows otherwise.",
+    "stale — a claim in it is contradicted by one of the numbered evidence items (cite the number): it says something is unsigned or unanswered when a notice, a newer message or a recorded account fact shows otherwise.",
     "already_said — one of the employee's earlier posts in the evidence already says it, and nothing material is new (cite the number).",
     "nothing_to_act_on — it only reports self-maintenance, a recovery the employee handled itself, or that nothing changed.",
   ];

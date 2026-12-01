@@ -53,7 +53,8 @@ import { composeEmployeeSystemPrompt } from "./agent/systemPrompt.js";
 import { residentNamesForSkills, skillToolsetMap } from "./skillToolset.js";
 import { DurableRunLog, RUN_LOG_MAX_BYTES, formatToolResultLine } from "./runLog.js";
 import { RunDiagnosticRecorder, readRunDiagnostics } from "./runDiagnostics.js";
-import { workSummaryLogLine } from "./runWorkSummary.js";
+import { runWorkSummary, workSummaryLogLine } from "./runWorkSummary.js";
+import { composeLastRunBlock } from "./runContinuity.js";
 import { supportsParallelDelegation } from "./agent/tools/parallelDelegation.js";
 import { shouldMaterializeRepositoriesForTurn } from "./codexSubscription.js";
 import { CODING_TOOL_NAMES } from "./agent/tools/coding.js";
@@ -100,7 +101,13 @@ import {
 } from "./runPause.js";
 import type { ModelUnavailability } from "./agent/modelOutage.js";
 import type { AIModel } from "../db/entities/AIModel.js";
-import { createRunBatchNotice, runBatchBrief, shouldYieldRunBatch } from "./runBatchBudget.js";
+import {
+  createRunBatchNotice,
+  runBatchBrief,
+  runWorkingWindow,
+  shouldYieldRunBatch,
+  type RunContextFill,
+} from "./runBatchBudget.js";
 import { manualResumeEligibility, RunManualResumeError } from "./runManualResume.js";
 import {
   checkpointAdvanced,
@@ -1009,7 +1016,10 @@ async function prepareRoutineRun(
           `your Soul, your Memory, and your Skills.`,
         skillToolsets: skillToolsetMap(skills, unavailableSkillTools),
       });
-      if (proactiveApproval) system += `\n\n${proactiveApproval.brief}`;
+      // A Routine's brief rides in the system prompt too, which OpenCode
+      // resends with every request: once a long Run is compacted to fit its AI
+      // Model's context window, its opening message survives only as a summary.
+      system += `\n\n${proactiveApproval ? proactiveApproval.brief : routineBriefForSystem(routine)}`;
       const goalBlock = await goalBriefBlock(co.id, routine.goalId);
       const lessonsBlock = await composeLessonsBlock(routine.id);
       const workstreamBlock = await composeWorkstreamBlock(routine.id);
@@ -1034,6 +1044,11 @@ async function prepareRoutineRun(
       const checksBlock = composeChecksBlock(
         (await listChecks(routine.id, co.id).catch(() => [])).filter((c) => c.enabled),
       );
+      // What the last Run of this Routine concluded, so this one starts there
+      // (`runContinuity.ts`); a continuation has its parent's checkpoint instead.
+      const lastRunBlock = proactiveApproval
+        ? null
+        : await composeLastRunBlock(saved).catch(() => null);
       const routineMessage = proactiveApproval
         ? `${proactiveApproval.brief}\n\n${checksBlock ?? ""}`
         : composeRoutineMessage(
@@ -1045,6 +1060,7 @@ async function prepareRoutineRun(
             priorAttemptBlock,
             checksBlock,
             runConditionBlock,
+            lastRunBlock,
           );
       const deliveryMessage = routineDeliveryMessage(
         routineMessage,
@@ -1124,9 +1140,19 @@ async function prepareRoutineRun(
         deadlineAtMs,
         budgetMs: Math.max(1, routine.timeoutSec) * 1000,
       });
+      // How full this Run's context is. Its opening prompt sets the working
+      // window for this AI Model (`runBatchBudget.ts`); the newest step's
+      // prompt says how far into it the Run is.
+      let openingPromptTokens: number | null = null;
+      let promptTokens = 0;
+      const contextFill = (): RunContextFill => ({
+        promptTokens,
+        workingWindow: runWorkingWindow(model.contextWindow, openingPromptTokens),
+      });
       const batchNotice = createRunBatchNotice({
         tokens: () => saved.tokensIn + saved.tokensOut,
         canHandOff,
+        context: () => ({ ...contextFill(), contextWindow: model.contextWindow ?? null }),
       });
       // A Standdown placed while this Run is in flight aborts it (M58) — a stop
       // that only takes effect at the next slot is not a stop. The registry
@@ -1254,6 +1280,7 @@ async function prepareRoutineRun(
                     toolName: name,
                     result: r,
                     tokensThisRun: saved.tokensIn + saved.tokensOut,
+                    contextFill: contextFill(),
                     continuationCount: saved.continuationCount,
                     deadlineAtMs,
                     minWindowMs: minContinuationWindowMs(routine.timeoutSec),
@@ -1290,6 +1317,10 @@ async function prepareRoutineRun(
                 // terminal status.
                 saved.tokensIn += u.inputTokens;
                 saved.tokensOut += u.outputTokens;
+                if (u.inputTokens > 0) {
+                  openingPromptTokens ??= u.inputTokens;
+                  promptTokens = u.inputTokens;
+                }
                 log.line(usageLine(u, model.contextWindow));
               },
               onCompact: (c) => log.line(compactLine(c)),
@@ -1854,6 +1885,10 @@ async function writeJournalForRun(employeeId: string, routine: Routine, run: Run
       `outcome: ${run.outcomeVerdict}${run.outcomeNote ? ` — ${run.outcomeNote}` : ""}`,
     );
   }
+  // What it found, in two sentences: the journal is the "Recent activity" of
+  // every later chat and Run, and "completed" alone told them nothing.
+  const reported = runWorkSummary(run);
+  if (reported) bodyLines.push(`reported: ${reported}`);
   const entry = journalRepo.create({
     employeeId,
     kind: "run",
@@ -2256,6 +2291,45 @@ function stampRetry(run: Run, routine: Routine, log: DurableRunLog): void {
   );
 }
 
+/** The longest Routine brief repeated in full; a longer one is cut, with a pointer. */
+export const SYSTEM_BRIEF_MAX_CHARS = 6_000;
+const SYSTEM_CRITERIA_MAX_CHARS = 2_000;
+
+function clip(text: string, max: number, rest: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= max) return trimmed;
+  const cut = trimmed.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}… ${rest}`;
+}
+
+/**
+ * A Routine's brief as its Run's system prompt repeats it. The first message
+ * carries the whole brief with its Workstream, Lessons and progress; this copy
+ * is what remains in view after OpenCode compacts a long conversation, along
+ * with what to do then in a Run nobody is watching.
+ */
+export function routineBriefForSystem(
+  routine: Pick<Routine, "name" | "body" | "acceptanceCriteria">,
+): string {
+  const criteria = routine.acceptanceCriteria.trim();
+  return [
+    "## This Run's brief",
+    `You are running the Routine "${routine.name}". Its brief opened this conversation and is repeated here, so it stays in view if the conversation is compacted to fit your AI Model's context window:`,
+    "",
+    clip(routine.body, SYSTEM_BRIEF_MAX_CHARS, "(the rest opened this conversation)"),
+    ...(criteria
+      ? [
+          "",
+          "Acceptance criteria:",
+          clip(criteria, SYSTEM_CRITERIA_MAX_CHARS, "(the rest opened this conversation)"),
+        ]
+      : []),
+    "",
+    "If the conversation is compacted, carry on from its summary and this brief. Nobody is reading this Run as it happens, so never stop to ask for clarification: do what the brief and your instructions allow, and leave what needs a person where your instructions say, or in your final report.",
+  ].join("\n");
+}
+
 function composeRoutineMessage(
   routine: Routine,
   missedSlots: number,
@@ -2265,6 +2339,7 @@ function composeRoutineMessage(
   priorAttemptBlock: string | null,
   checksBlock: string | null,
   runConditionBlock: string,
+  lastRunBlock: string | null = null,
 ): string {
   return [
     `## Routine: ${routine.name}`,
@@ -2283,6 +2358,9 @@ function composeRoutineMessage(
     // Where multi-Run work stands (M54) — the employee's own state document,
     // so a long job resumes instead of re-deriving itself from the journal.
     ...(workstreamBlock ? ["", workstreamBlock] : []),
+    // What the previous Run concluded and left open — its own report, so a
+    // recurring Routine starts where it stopped instead of from scratch.
+    ...(lastRunBlock ? ["", lastRunBlock] : []),
     // What earlier graded-bad Runs taught (M52) — advice from the routine's
     // own retrospectives, so the next attempt starts past the last stumble.
     ...(lessonsBlock ? ["", lessonsBlock] : []),

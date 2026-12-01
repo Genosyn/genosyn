@@ -306,6 +306,8 @@ const REVENUE_TOOL_ACCESS: Record<string, RevenueAccessLevel> = {
   update_follow_up: "write",
   list_revenue_accounts: "read",
   get_revenue_account: "read",
+  get_account_facts: "read",
+  record_account_fact: "write",
   create_revenue_account: "write",
   update_revenue_account: "write",
   archive_revenue_account: "write",

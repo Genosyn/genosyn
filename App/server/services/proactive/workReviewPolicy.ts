@@ -135,6 +135,7 @@ export const PROACTIVE_REVIEW_TOOLS = [
   "get_activity",
   "list_follow_ups",
   "get_revenue_report",
+  "get_account_facts",
   "get_marketing_overview",
   "list_marketing_campaigns",
   "get_marketing_campaign",

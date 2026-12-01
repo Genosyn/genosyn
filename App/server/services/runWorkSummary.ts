@@ -127,6 +127,19 @@ function finalReport(log: string): string {
   return report.join("\n");
 }
 
+/**
+ * The whole final report a Run's transcript ends on, redacted; "" when it
+ * ended on a tool call or never reached its AI Model. The Home preview keeps
+ * two sentences of it; the next Run of the same Routine reads more.
+ */
+export function runFinalReport(run: Pick<Run, "logContent">): string {
+  const log = (run.logContent ?? "")
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith("[work-summary] "))
+    .join("\n");
+  return redactSensitiveText(finalReport(log)).trim();
+}
+
 export function runWorkSummary(
   run: Pick<Run, "status" | "logContent" | "outcomeNote">,
 ): string | null {

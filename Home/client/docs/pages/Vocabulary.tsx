@@ -515,6 +515,19 @@ export function Vocabulary() {
             ),
           },
           {
+            term: "Account fact",
+            def: (
+              <>
+                One dated, sourced thing the company knows about a Customer, such as a contract
+                signed or a renewal date, recorded by an AI Employee, kept from a teammate&apos;s
+                answer, or written on the account&apos;s page. Every AI Employee with Revenue access
+                reads them; a newer fact on the same subject replaces the older one. Never
+                &quot;note,&quot; &quot;memory item,&quot; or &quot;insight.&quot; See{" "}
+                <DocLink to="/docs/revenue#account-facts">Account facts</DocLink>.
+              </>
+            ),
+          },
+          {
             term: "Letter",
             def: (
               <>

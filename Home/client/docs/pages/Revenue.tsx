@@ -200,6 +200,53 @@ export function Revenue() {
         <DocLink to="/docs/revenue-data-quality#merge">Merge and archive core records</DocLink>.
       </Callout>
 
+      <H2 id="account-facts">Account facts</H2>
+      <P>
+        An account&apos;s <Strong>Account facts</Strong> are what the company knows about it, each
+        one dated and sourced: <em>Master services agreement — fully signed by both sides, as of 19
+        November, from the signature email</em>. They sit near the top of the account&apos;s page in{" "}
+        <Code>Revenue → Accounts</Code>, where <Strong>Add</Strong> writes one and the trash icon
+        removes one.
+      </P>
+      <P>Facts arrive three ways:</P>
+      <UL>
+        <LI>
+          <Strong>From AI Employees.</Strong> An employee with Revenue Write records what it learns
+          with <Code>record_account_fact</Code>. Genosyn names the source itself: the email thread
+          the employee cites, which must be in a mailbox it can read, or the Run, Todo or chat the
+          fact came from.
+        </LI>
+        <LI>
+          <Strong>From your answers.</Strong> When you answer a{" "}
+          <DocLink to="/docs/decisions">Decision</DocLink> about one account, or dismiss it as{" "}
+          <em>Already done</em> or with its facts wrong and a note, the answer is kept as a fact on
+          that account, attributed to you. A question that names two accounts, or none, keeps
+          nothing.
+        </LI>
+        <LI>
+          <Strong>From you.</Strong> Write one on the account&apos;s page.
+        </LI>
+      </UL>
+      <P>
+        A newer fact on the same subject replaces the current one. <Strong>History</Strong> shows
+        the facts it replaced, and removing the current fact brings back the one before it. An AI
+        Employee can&apos;t replace a fact with one dated earlier, so old news never overwrites new.
+        A teammate&apos;s fact always stands.
+      </P>
+      <P>
+        Every AI Employee with Revenue access reads them where it works. A mail thread with the
+        account&apos;s people carries its facts, and so does a question it is about to put on the
+        Decision stack: the employee reads them first, and asks only if the question still stands.
+        The card shows the same facts to whoever answers. The facts recorded in the last week are in
+        every brief, and <Code>get_account_facts</Code> reads an account&apos;s whole sheet.
+        Employees without Revenue access see none of it.
+      </P>
+      <Callout kind="info" title="A fact is evidence, never authority.">
+        Each fact says when it was true and where it came from, and employees are told to check
+        anything time-sensitive at its source before acting on it. A fact never permits a send, a
+        payment or a signature.
+      </Callout>
+
       <H2 id="deals">Deals</H2>
       <P>
         A <Strong>Deal</Strong> is one opportunity: a title, an amount, a currency, an expected
@@ -426,10 +473,11 @@ export function Revenue() {
       <UL>
         <LI>
           <Strong>Read</Strong> — see follow-ups, accounts, contacts, deals, partnerships, typed
-          fields, documents, activities, signals and reports. Changes nothing.
+          fields, documents, activities, signals, reports and{" "}
+          <a href="#account-facts">Account facts</a>. Changes nothing.
         </LI>
         <LI>
-          <Strong>Write</Strong> — also assign and complete follow-ups, create or update accounts,
+          <Strong>Write</Strong> — also record Account facts, assign and complete follow-ups, create or update accounts,
           contacts, deals and partnerships, administer definitions and Deal Stages, manage
           documents, Sequences and Signals, correct manual activity, and run linked, guarded Base
           migrations. Drafts still wait for a human.

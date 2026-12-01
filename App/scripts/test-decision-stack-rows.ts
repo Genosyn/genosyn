@@ -940,6 +940,88 @@ try {
   );
 
   await check(
+    "what colleagues recorded about the account: a quiet line, amber once it is news, and Details lists it",
+    async () => {
+      const fact = {
+        subject: "Master services agreement",
+        fact: "Fully signed by both sides.",
+        asOf: "2026-11-19",
+        source: "Email: Completed: Acme MSA",
+        recordedBy: "Jamie Mallers",
+        recordedAt: hoursAgo(40),
+        afterAsked: false,
+      };
+      const known: NonNullable<Decision["relatedActivity"]> = {
+        parties: [],
+        signatures: [],
+        threads: [],
+        accountFacts: [{ accountId: "account-acme", account: "Acme", facts: [fact], more: 2 }],
+        attention: false,
+      };
+      for (const variant of [
+        { scheme: "light" as const, width: 1280, name: "facts-desktop" },
+        { scheme: "dark" as const, width: 1280, name: "facts-dark" },
+        { scheme: "light" as const, width: 375, name: "facts-phone" },
+      ]) {
+        const { page } = await open({
+          rows: [decision({ relatedActivity: known })],
+          scheme: variant.scheme,
+          width: variant.width,
+        });
+        const card = row(page, ID.contract);
+        await card.waitFor();
+        const line = card.locator("[data-decision-activity]");
+        assert.equal(
+          await line.innerText(),
+          "Known about Acme: Master services agreement — Fully signed by both sides. (as of 2026-11-19). See what’s known",
+        );
+        assert.doesNotMatch(
+          (await line.getAttribute("class")) ?? "",
+          /amber/,
+          "a fact from before the question is context, not an alarm",
+        );
+        await button(card, "See what’s known").click();
+        await card.getByText("What colleagues recorded", { exact: true }).waitFor();
+        const list = card.locator("[data-decision-account-facts]");
+        assert.equal(
+          await list.getByRole("link", { name: "Acme" }).getAttribute("href"),
+          "/c/acme/revenue/accounts/account-acme",
+        );
+        await list.getByText("As of 2026-11-19 · Email: Completed: Acme MSA · Jamie Mallers").waitFor();
+        await list.getByText("2 more on the account’s page.").waitFor();
+        assert.equal(
+          await card.getByText("Mail with these people", { exact: true }).count(),
+          0,
+          "no mail, no mail section",
+        );
+        await noSidewaysScroll(page, variant.name);
+        await shot(page, variant.name);
+        await page.close();
+      }
+      const { page } = await open({
+        rows: [
+          decision({
+            relatedActivity: {
+              ...known,
+              accountFacts: [
+                { ...known.accountFacts![0], facts: [{ ...fact, afterAsked: true }] },
+              ],
+              attention: true,
+            },
+          }),
+        ],
+      });
+      const card = row(page, ID.contract);
+      await card.waitFor();
+      const line = card.locator("[data-decision-activity]");
+      assert.match(await line.innerText(), /^Recorded since this was asked about Acme: /);
+      assert.match((await line.getAttribute("class")) ?? "", /amber/);
+      await button(card, "Check before answering").waitFor();
+      await page.close();
+    },
+  );
+
+  await check(
     "an older Decision reads its line from the first sentence of its reason and recommends its marked option",
     async () => {
       const { page } = await open({ rows: [legacyDecision()] });

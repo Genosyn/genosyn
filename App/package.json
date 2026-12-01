@@ -64,6 +64,7 @@
     "test:mail-analysis-instructions": "tsx scripts/test-mail-analysis-instructions.ts",
     "test:decision-stack-settings": "tsx scripts/test-decision-stack-settings.ts",
     "test:decision-stack-rows": "tsx scripts/test-decision-stack-rows.ts",
+    "test:account-facts": "tsx scripts/test-account-facts.ts",
     "test:employees-roster": "tsx scripts/test-employees-roster.ts",
     "test:clicks-chat": "tsx scripts/test-clicks-chat.ts",
     "test:clicks-mail": "tsx scripts/test-clicks-mail.ts",

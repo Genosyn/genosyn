@@ -10,6 +10,7 @@ import {
   type DecisionRelatedActivity,
 } from "../decisionRelatedActivity.js";
 import { employeeReadableMailboxIds } from "../mail/relatedActivity.js";
+import { hasRevenueAccess } from "../revenue/grants.js";
 
 const PACKET_LIMIT = 7_500;
 export class DecisionReaderError extends Error {
@@ -252,11 +253,15 @@ async function employeeDecisionActivity(
   args: { companyId: string; employeeId: string },
 ): Promise<DecisionRelatedActivity | null> {
   try {
-    const accountIds = await employeeReadableMailboxIds(args.companyId, args.employeeId);
-    if (accountIds.length === 0) return null;
+    const [accountIds, withAccountFacts] = await Promise.all([
+      employeeReadableMailboxIds(args.companyId, args.employeeId),
+      hasRevenueAccess(args.employeeId, "read"),
+    ]);
+    if (accountIds.length === 0 && !withAccountFacts) return null;
     return await relatedActivityForDecision(row, {
       accountIds,
       cacheKey: `employee:${args.employeeId}`,
+      withAccountFacts,
     });
   } catch {
     return null;
@@ -282,6 +287,16 @@ function compactActivity(activity: DecisionRelatedActivity) {
       lastMessageAt: thread.lastMessageAt,
       lastFrom: thread.lastFrom?.side ?? null,
       afterAsked: thread.afterAsked,
+    })),
+    accountFacts: activity.accountFacts.map((sheet) => ({
+      account: sheet.account,
+      accountId: sheet.accountId,
+      facts: sheet.facts.map((fact) => ({
+        subject: fact.subject.slice(0, 120),
+        fact: fact.fact.slice(0, 300),
+        asOf: fact.asOf,
+        afterAsked: fact.afterAsked,
+      })),
     })),
   };
 }

@@ -145,6 +145,7 @@ export const COLLABORATION_READ_TOOLS = [
   "list_follow_ups",
   "list_revenue_accounts",
   "get_revenue_account",
+  "get_account_facts",
   "list_partnerships",
   "get_partnership",
   "lookup_suppression",

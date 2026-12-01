@@ -10,6 +10,41 @@ import type { AgentMessage } from "./types.js";
 export const OPENCODE_PROVIDER = "genosyn-model";
 export const OPENCODE_AGENT = "genosyn";
 export const OPENCODE_MCP = "genosyn";
+/** The agent's own prompt, ahead of the turn's system prompt. */
+export const OPENCODE_AGENT_PROMPT =
+  "You are the runtime for a Genosyn AI Employee. Follow the supplied Genosyn system instructions and current request. Use only the tools exposed for this work surface.";
+
+/**
+ * Point the agent's prompt at a file holding the turn's whole system prompt.
+ *
+ * OpenCode takes a session's system prompt from its latest user message. When
+ * it compacts a conversation to fit the model's context window, it carries on
+ * with a synthetic "Continue if you have next steps" message of its own, which
+ * has none — so a prompt sent with the request is gone for the rest of the
+ * turn: the Soul, Memory, Skills, Policies and a Run's brief. The agent's
+ * prompt goes out with every request, compacted or not.
+ *
+ * Loaded through OpenCode's `{file:…}` substitution rather than inlined: the
+ * config travels in one environment variable, which a long prompt could push
+ * past the operating system's limit on a single variable. The file's text is
+ * inserted after substitution runs, so nothing in a prompt is substituted.
+ */
+export function withAgentPromptFile(config: Config, file: string): Config {
+  // A `}` would end the reference early; the server's own temporary home never
+  // has one. Forward slashes keep a Windows path readable to the substitution.
+  if (file.includes("}")) throw new Error("The agent prompt path cannot contain '}'.");
+  const agents = config.agent ?? {};
+  return {
+    ...config,
+    agent: {
+      ...agents,
+      [OPENCODE_AGENT]: {
+        ...agents[OPENCODE_AGENT],
+        prompt: `{file:${file.replace(/\\/g, "/")}}`,
+      },
+    },
+  };
+}
 export function openCodeProviderId(provider?: OpenCodeModel["provider"]): string {
   // Preserve OpenCode's own OpenAI catalog, including each model's actual
   // output ceiling. A custom alias would discard those capabilities.
@@ -189,8 +224,7 @@ export function buildOpenCodeConfig(args: {
         mode: "primary",
         // OpenCode natively leaves iterations unlimited when steps is absent.
         ...(args.maxSteps === null ? {} : { steps: Math.max(1, Math.floor(args.maxSteps)) }),
-        prompt:
-          "You are the runtime for a Genosyn AI Employee. Follow the supplied Genosyn system instructions and current request. Use only the tools exposed for this work surface.",
+        prompt: OPENCODE_AGENT_PROMPT,
       },
       build: { disable: true },
       plan: { disable: true },

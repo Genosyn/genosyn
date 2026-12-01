@@ -23,6 +23,7 @@ import { RoutineFolder } from "./entities/RoutineFolder.js";
 import { EmployeeRoutineGrant } from "./entities/EmployeeRoutineGrant.js";
 import { Goal } from "./entities/Goal.js";
 import { RunLesson } from "./entities/RunLesson.js";
+import { AccountFact } from "./entities/AccountFact.js";
 import { RevisionProposal } from "./entities/RevisionProposal.js";
 import { DecisionPolicy } from "./entities/DecisionPolicy.js";
 import { AutonomyWaiver } from "./entities/AutonomyWaiver.js";
@@ -294,6 +295,8 @@ const entities = [
   EmployeeRoutineGrant,
   Goal,
   RunLesson,
+  // What the company knows about each Customer, dated and sourced.
+  AccountFact,
   RevisionProposal,
   DecisionPolicy,
   AutonomyWaiver,

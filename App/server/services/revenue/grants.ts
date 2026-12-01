@@ -1,6 +1,7 @@
 import { In } from "typeorm";
 
 import { AppDataSource } from "../../db/datasource.js";
+import { composeRecentAccountFacts } from "../accountFacts.js";
 import { AIEmployee } from "../../db/entities/AIEmployee.js";
 import {
   EmployeeRevenueGrant,
@@ -168,6 +169,9 @@ const REVENUE_LEVEL_BLURB: Record<RevenueAccessLevel, string> = {
 export async function composeRevenueContext(employeeId: string): Promise<string> {
   const grant = await getRevenueGrant(employeeId);
   if (!grant) return "";
+  // What colleagues and people learned about customers lately. Evidence only,
+  // and never worth failing a brief over.
+  const recentFacts = await composeRecentAccountFacts(grant.companyId).catch(() => "");
   return [
     "",
     "## Revenue",
@@ -175,5 +179,9 @@ export async function composeRevenueContext(employeeId: string): Promise<string>
     REVENUE_LEVEL_BLURB[grant.accessLevel],
     "A Contact is a person; a Customer is the billable account they may or may not belong to yet. A Deal is one opportunity, and its status always follows the stage it sits in. Money is integer minor units (cents) with a 3-letter ISO currency code.",
     "Before emailing anyone, check they are not suppressed — an address that unsubscribed or bounced must never be mailed again, and the send will be refused if you try.",
+    grant.accessLevel === "read"
+      ? "Read an account's facts with `get_account_facts` before asking a person about it: colleagues record what they learn there, dated and sourced."
+      : "Read an account's facts with `get_account_facts` before asking a person about it. When you learn something lasting about an account — a contract signed, a renewal date, who decides, what they were offered — record it with `record_account_fact`, dated and sourced, so colleagues and your later Runs start from it.",
+    ...(recentFacts ? [recentFacts] : []),
   ].join("\n");
 }

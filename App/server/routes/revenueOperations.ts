@@ -11,6 +11,7 @@ import {
 } from "../db/entities/Activity.js";
 import { CONTACT_LIFECYCLE_STAGES, type ContactLifecycleStage } from "../db/entities/Contact.js";
 import { Company } from "../db/entities/Company.js";
+import { Customer } from "../db/entities/Customer.js";
 import { IntegrationConnection } from "../db/entities/IntegrationConnection.js";
 import {
   REVENUE_CLASSIFICATION_KINDS,
@@ -34,6 +35,15 @@ import {
   requireFinanceWrite,
 } from "../middleware/financeAccess.js";
 import { validateBody } from "../middleware/validate.js";
+import {
+  ACCOUNT_FACT_BODY_MAX_CHARS,
+  ACCOUNT_FACT_SUBJECT_MAX_CHARS,
+  AccountFactError,
+  accountFactViews,
+  listAccountFacts,
+  recordAccountFact,
+  removeAccountFact,
+} from "../services/accountFacts.js";
 import { recordAudit } from "../services/audit.js";
 import {
   accountForViewer,
@@ -433,6 +443,93 @@ revenueOperationsRouter.patch(
     } catch (error) {
       return res.status(409).json({ error: (error as Error).message });
     }
+  }),
+);
+
+// ── Account facts (`services/accountFacts.ts`) ───────────────────────────
+
+const accountFactBodySchema = z
+  .object({
+    subject: z.string().trim().min(1).max(ACCOUNT_FACT_SUBJECT_MAX_CHARS),
+    fact: z.string().trim().min(1).max(ACCOUNT_FACT_BODY_MAX_CHARS),
+    asOf: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.")
+      .optional(),
+  })
+  .strict();
+
+async function accountExists(req: Request, res: Response): Promise<{ id: string; name: string } | null> {
+  const row = await AppDataSource.getRepository(Customer).findOne({
+    where: { id: req.params.id, companyId: cidOf(req) },
+    select: { id: true, name: true },
+  });
+  if (!row) res.status(404).json({ error: "Account not found" });
+  return row;
+}
+
+revenueOperationsRouter.get(
+  "/revenue/accounts/:id/facts",
+  h(async (req, res) => {
+    const account = await accountExists(req, res);
+    if (!account) return;
+    const history = boolQuery.safeParse(req.query.history);
+    const facts = await listAccountFacts(cidOf(req), account.id, {
+      includeSuperseded: history.success && history.data === true,
+    });
+    return res.json({ facts: await accountFactViews(facts) });
+  }),
+);
+
+revenueOperationsRouter.post(
+  "/revenue/accounts/:id/facts",
+  validateBody(accountFactBodySchema),
+  h(async (req, res) => {
+    const account = await accountExists(req, res);
+    if (!account) return;
+    const body = req.body as z.infer<typeof accountFactBodySchema>;
+    const userId = req.userId!;
+    try {
+      const result = await recordAccountFact({
+        companyId: cidOf(req),
+        customerId: account.id,
+        subject: body.subject,
+        fact: body.fact,
+        observedAt: body.asOf ? new Date(`${body.asOf}T12:00:00.000Z`) : new Date(),
+        source: { kind: "member", id: userId, label: "Written by a teammate" },
+        recordedBy: { userId },
+      });
+      // A Member's fact always stands, so only "unchanged" can skip the write.
+      const fact = result.status === "older_than_current" ? result.current : result.fact;
+      if (result.status === "recorded") {
+        await audit(req, "revenue.account_fact.record", "revenue_account", account.id, account.name, {
+          factId: result.fact.id,
+          subject: result.fact.subject,
+          replaced: result.superseded?.id ?? null,
+        });
+      }
+      const [view] = await accountFactViews([fact]);
+      return res.status(result.status === "recorded" ? 201 : 200).json({ fact: view });
+    } catch (error) {
+      if (error instanceof AccountFactError)
+        return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+  }),
+);
+
+revenueOperationsRouter.delete(
+  "/revenue/accounts/:id/facts/:factId",
+  h(async (req, res) => {
+    const account = await accountExists(req, res);
+    if (!account) return;
+    const removed = await removeAccountFact(cidOf(req), account.id, req.params.factId);
+    if (!removed) return res.status(404).json({ error: "Fact not found" });
+    await audit(req, "revenue.account_fact.delete", "revenue_account", account.id, account.name, {
+      factId: removed.id,
+      subject: removed.subject,
+    });
+    return res.json({ ok: true });
   }),
 );
 
