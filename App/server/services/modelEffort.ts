@@ -21,8 +21,7 @@ import type { AIModel } from "../db/entities/AIModel.js";
 /**
  * How a level reaches the model:
  *
- *   - `openai`                OpenCode's `reasoningEffort`, the Responses API's
- *                             `reasoning.effort`;
+ *   - `openai`                `reasoning.effort` on the Responses API;
  *   - `codex`                 the Codex app-server's per-turn `effort`;
  *   - `anthropic-adaptive`    adaptive thinking plus `output_config.effort`;
  *   - `anthropic-effort-budget` `output_config.effort` plus a thinking budget
@@ -53,10 +52,11 @@ const MAXIMUM: readonly ModelEffort[] = [...EXTENDED, "max"];
 const NONE: ThinkingProfile = { levels: [], nativeDefault: null, wire: null };
 
 /**
- * OpenAI API-key models through OpenCode, which itself asks GPT-5-family
- * models for `medium` when Genosyn asks for nothing; the o-series and GPT-6
- * get the API's own default, `medium` on the o-series and unpublished for
- * GPT-6 Astra.
+ * OpenAI API-key models, through the Responses API. Asked for nothing, the
+ * harness sends the default listed here as `reasoning.effort`
+ * (`thinkingParams.ts`): `medium` for the o-series and the GPT-5 family, which
+ * is what they have always been sent, since GPT-5.1's own API default is
+ * `none`. GPT-6 Astra's default is unpublished, so it is sent nothing.
  */
 function openAi(levels: readonly ModelEffort[], nativeDefault: ModelEffort | null = "medium") {
   return { levels, nativeDefault, wire: "openai" as const };

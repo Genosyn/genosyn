@@ -14,7 +14,7 @@ import { PipelineRun } from "../../db/entities/PipelineRun.js";
 import { closeTestDb, initTestDb, insert, resetTestDb } from "../../test/dbHarness.js";
 import { insertEmployeeModel } from "../../test/modelFixtures.js";
 import { modelUnavailability } from "../agent/modelOutage.js";
-import { openCodeError } from "../agent/opencodeEvents.js";
+import { modelRequestError } from "../agent/harness/requestError.js";
 import { agentRuntime } from "../agent/runtime.js";
 import {
   checkModelAvailabilityNow,
@@ -142,18 +142,10 @@ async function back(): Promise<void> {
 }
 
 function overloadedError(): Error {
-  return openCodeError({
-    name: "APIError",
-    data: {
-      message: "Overloaded",
-      statusCode: 529,
-      isRetryable: true,
-      responseBody: JSON.stringify({
+  return modelRequestError(529, JSON.stringify({
         type: "error",
         error: { type: "overloaded_error", message: "Overloaded" },
-      }),
-    },
-  } as never);
+      }));
 }
 
 function runtime(

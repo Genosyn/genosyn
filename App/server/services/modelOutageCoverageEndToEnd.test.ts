@@ -39,8 +39,8 @@ import { stopStanddowns } from "./standdowns.js";
 
 /**
  * AI work with no queue of its own, against an AI Model that goes down and
- * comes back, end to end: the pinned OpenCode runtime driving a real model
- * server through the per-turn model proxy, the availability breaker and its
+ * comes back, end to end: Genosyn's harness driving a real model server
+ * through the per-turn model proxy, the availability breaker and its
  * real check, and the wait ledger. Nothing between the server and the
  * database is faked but the outbound halves of Telegram and Twilio.
  *

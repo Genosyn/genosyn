@@ -201,7 +201,7 @@ export class SessionActivityRecorder {
       kind: "compact",
       summary:
         info.evicted === null
-          ? "OpenCode compacted the conversation to fit the model context window"
+          ? "Compacted the conversation to fit the model context window"
           : `Dropped ${info.evicted} older tool result${info.evicted === 1 ? "" : "s"} to stay inside the context window`,
       detail: info,
     });

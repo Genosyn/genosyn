@@ -27,24 +27,27 @@ import type { AgentTool, ToolDeferralInfo } from "../types.js";
  *
  * ## One registry for either runtime
  *
- * The registry is assembled once per turn, then shared with OpenCode's MCP
- * bridge or the Codex subscription adapter. Discovery does not mutate the
- * resident set or widen the callable catalogue; live Grants still apply.
+ * The registry is assembled once per turn, then shared with Genosyn's harness
+ * (`harness/turn.ts`) or the Codex subscription adapter. Discovery does not
+ * mutate the resident set or widen the callable catalogue; live Grants still
+ * apply.
  */
 
 export type ToolVisibility = "resident" | "deferred" | "alias";
 
 /**
- * OpenCode shows every Genosyn tool to the model as `genosyn_<name>` (its MCP
- * server name joined to the tool name). Models copy what they see into
- * `call_tool`'s `name` and into a delegated worker's `requiredTools`, so the
- * prefixed form names the same tool. No Genosyn tool's own name begins with
- * the prefix: the MCP server name `genosyn` is reserved for these tools.
+ * OpenCode, which ran API-key and custom AI Models before Genosyn's harness,
+ * showed every Genosyn tool to the model as `genosyn_<name>` (its MCP server
+ * name joined to the tool name), and models copied what they saw into
+ * `call_tool`'s `name` and into a delegated worker's `requiredTools`. The
+ * prefixed form still names the same tool, so anything written with it keeps
+ * working. No tool's own name begins with the prefix: no company MCP server
+ * may be named `genosyn` (`mcpSources.ts`).
  */
-const OPENCODE_TOOL_PREFIX = "genosyn_";
+const LEGACY_TOOL_PREFIX = "genosyn_";
 
 export function unprefixedToolName(name: string): string {
-  return name.startsWith(OPENCODE_TOOL_PREFIX) ? name.slice(OPENCODE_TOOL_PREFIX.length) : name;
+  return name.startsWith(LEGACY_TOOL_PREFIX) ? name.slice(LEGACY_TOOL_PREFIX.length) : name;
 }
 
 export type ToolRegistry = {

@@ -516,9 +516,9 @@ export function Repositories() {
         The default host mode starts commands in the session&apos;s worktree and runs them directly
         on the host with the App process user&apos;s filesystem and network authority. The worktree
         keeps changes separate and the command list expresses what the company permits; neither is
-        an OS sandbox. Disabled mode runs work sessions without commands. OpenCode uses the scoped
-        Repository tools in both modes, preserving work-session activity, command policy, and review
-        before delivery.
+        an OS sandbox. Disabled mode runs work sessions without commands. Work sessions use only the
+        scoped Repository tools in both modes, preserving work-session activity, command policy, and
+        review before delivery.
       </Callout>
       <P>
         Genosyn runs on Node 22. When a repository asks for a newer Node — through{" "}

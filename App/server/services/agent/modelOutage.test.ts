@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { classifyKeyRefusal } from "./apiKeyRing.js";
 import { CodexAppServerError } from "./codexAppServer.js";
 import { ModelSetupError } from "../modelCatalog.js";
-import { openCodeError } from "./opencodeEvents.js";
+import { modelRequestError, streamedModelError } from "./harness/requestError.js";
 import {
   classifyCodexError,
   classifyModelError,
@@ -283,38 +283,22 @@ describe("Codex app-server errors", () => {
 });
 
 describe("a turn's final error", () => {
-  test("OpenCode's APIError keeps its status and provider detail, which classify it", () => {
-    const overloaded = openCodeError({
-      name: "APIError",
-      data: {
-        message: "Overloaded",
-        statusCode: 529,
-        isRetryable: true,
-        responseBody: anthropic("overloaded_error", "Overloaded"),
-      },
-    } as never);
+  test("the harness's request error keeps its status and provider detail, which classify it", () => {
+    const overloaded = modelRequestError(529, anthropic("overloaded_error", "Overloaded"));
     assert.equal(classifyModelError(overloaded)?.cause, "overloaded");
 
-    const quota = openCodeError({
-      name: "APIError",
-      data: {
-        message: "quota",
-        statusCode: 429,
-        isRetryable: true,
-        responseBody: openai("insufficient_quota", "You exceeded your current quota", "insufficient_quota"),
-      },
-    } as never);
+    const quota = modelRequestError(429, openai("insufficient_quota", "You exceeded your current quota", "insufficient_quota"));
     assert.equal(classifyModelError(quota), null, "out of quota is the key's problem");
 
-    const auth = openCodeError({ name: "ProviderAuthError", data: { providerID: "x", message: "no" } } as never);
+    const auth = modelRequestError(401, JSON.stringify({ error: { message: "no" } }));
     assert.equal(classifyModelError(auth), null);
 
-    const context = openCodeError({ name: "ContextOverflowError", data: { message: "too long" } } as never);
+    const context = new Error("The AI Model's context window was exceeded.");
     assert.equal(classifyModelError(context), null);
   });
 
-  test("what the proxy saw wins over the status OpenCode reports", () => {
-    // OpenCode only says "HTTP 502"; the proxy saw nothing listening.
+  test("what the proxy saw wins over the status the harness reports", () => {
+    // The harness only sees the proxy's 502; the proxy saw nothing listening.
     const error = Object.assign(new Error("The AI Model request failed (HTTP 502)."), {
       status: 502,
     });
@@ -328,10 +312,7 @@ describe("a turn's final error", () => {
   });
 
   test("an overload streamed after a 200 is found by the provider's words when there is no status", () => {
-    const streamed = openCodeError({
-      name: "APIError",
-      data: { message: "Overloaded", isRetryable: true },
-    } as never);
+    const streamed = streamedModelError(JSON.stringify({ error: { message: "Overloaded" } }));
     assert.equal(classifyModelError(streamed)?.cause, "overloaded");
     // Words alone, from anything but the service, say nothing about the model.
     assert.equal(classifyModelError(new Error("provider returned 529 overloaded")), null);
@@ -350,11 +331,8 @@ describe("a turn's final error", () => {
     assert.equal(classifyModelError(Object.assign(new Error("Service Unavailable"), { status: 503 })), null);
     assert.equal(classifyModelError(Object.assign(new Error("boom"), { statusCode: 500 })), null);
 
-    // The service's own answer, as OpenCode reports it, is read — through a wrapper too.
-    const gateway = openCodeError({
-      name: "APIError",
-      data: { message: "Bad Gateway", statusCode: 502, isRetryable: true },
-    } as never);
+    // The service's own answer, as the harness reports it, is read — through a wrapper too.
+    const gateway = modelRequestError(502, JSON.stringify({ error: { message: "Bad Gateway" } }));
     assert.equal(classifyModelError(gateway)?.cause, "server_error");
     assert.equal(
       classifyModelError(new LetterError("The letter could not be written.", { cause: gateway }))
@@ -365,8 +343,8 @@ describe("a turn's final error", () => {
 
   test("the runtime's own problems are not outages", () => {
     for (const message of [
-      "OpenCode did not start within 30s.",
-      "OpenCode's activity stream ended before the turn finished.",
+      "Could not start the AI Model forwarding endpoint.",
+      "Custom endpoint is not fully configured. Re-enter its base URL.",
       "The AI Model returned no Run result.",
       "No API key is set for this AI Model.",
     ]) {

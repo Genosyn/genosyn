@@ -5,7 +5,7 @@ import { assertSafeOutboundUrl } from "../lib/outboundUrl.js";
 import { encryptSecret, maskSecret } from "../lib/secret.js";
 import { previewBaseURL, readCustomEndpoint } from "./customEndpoint.js";
 import { ModelSetupError } from "./modelCatalog.js";
-import { saveVerifiedModel, verifyOpenCodeModel } from "./modelSetup.js";
+import { saveVerifiedModel, verifyHarnessModel } from "./modelSetup.js";
 import { saveNewModel } from "./models.js";
 import { soleServedModel } from "./servedModels.js";
 
@@ -86,7 +86,7 @@ export async function connectCustomModel(
     candidate.contextWindow = null;
     candidate.contextWindowSource = null;
   }
-  await verifyOpenCodeModel(candidate);
+  await verifyHarnessModel(candidate);
   candidate.connectedAt = new Date();
   if (previous) {
     return saveVerifiedModel(previous, candidate, { resetContext: changedTarget });

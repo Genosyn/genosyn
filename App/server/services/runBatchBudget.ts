@@ -14,12 +14,13 @@ export const RUN_BATCH_TOKEN_TARGET = 2_000_000;
  * The share of the room an AI Model's context window leaves after a Run's
  * opening prompt that one batch may fill before a fresh Run takes over.
  *
- * The 2M total alone sized every Run for the largest models: on a 32K or 128K
- * window it meant dozens of steps resent at the edge of the window, with
- * OpenCode compacting in between — and compaction keeps only a summary of
- * what the Run read. Half the room leaves the other half for finishing the
- * item in hand and saving progress, well before OpenCode compacts (once a
- * prompt nears the window less the model's output allowance).
+ * The 2M total alone would size every Run for the largest models: on a 32K or
+ * 128K window that means dozens of steps resent at the edge of the window,
+ * with the harness compacting in between — and compaction empties what the
+ * Run read, keeping at most a summary of it. Half the room leaves the other
+ * half for finishing the item in hand and saving progress, well before the
+ * harness compacts (once a prompt reaches 80% of the window,
+ * `agent/harness/compaction.ts`).
  */
 export const RUN_WORKING_WINDOW_SHARE = 0.5;
 
@@ -137,7 +138,7 @@ export function createRunBatchNotice(args: {
   /**
    * How full the context is now, and the model's window. Past the working
    * window the reminder comes again each time the prompt fills half of what
-   * is left, so a Run that keeps going hears it before OpenCode compacts.
+   * is left, so a Run that keeps going hears it before the harness compacts.
    */
   context?: () => (RunContextFill & { contextWindow: number | null }) | null;
 }): (context: { canCheckpoint: boolean }) => string | null {

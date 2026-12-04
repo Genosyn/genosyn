@@ -235,8 +235,9 @@ export function Employees() {
 └── ...   # files enabled coding tools read and write`}
       </pre>
       <P>
-        API-key and custom models use OpenCode. Ordinary employee work uses its native coding tools
-        in the default host mode, including shell commands. They run directly on the host (inside
+        API-key and custom models run in Genosyn&apos;s own harness, inside the App&apos;s server
+        process. Ordinary employee work uses Genosyn&apos;s coding tools in the default host mode,
+        including shell commands. They run directly on the host (inside
         the App container under Docker) with the App process user&apos;s filesystem and network
         authority; this directory is the starting location, not an OS sandbox. Disabled mode omits
         coding and employee repository materialization. Repository work sessions use their own
@@ -250,8 +251,7 @@ export function Employees() {
         tree.
       </P>
       <P>
-        Model credentials stay encrypted in the database. Genosyn configures OpenCode in a temporary
-        runtime directory outside the employee working directory. OpenAI subscription models use the
+        Model credentials stay encrypted in the database. OpenAI subscription models use the
         official Codex app-server with a locked temporary <Code>CODEX_HOME</Code> for a login or
         Run. Managed ChatGPT sessions are materialized there; access tokens enter only the child
         process environment. Genosyn removes temporary authentication state afterward. Subscription

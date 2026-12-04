@@ -28,18 +28,12 @@ export function formatModelError(model: AIModel, error: unknown): string {
   lines.push("", "What to check:", ...guidance(category, model));
   lines.push(
     "",
-    category === "memory"
-      ? "Ask the Genosyn operator to free or add memory, then retry."
-      : category === "runtime"
-        ? "Ask the Genosyn operator to restore the runtime, then retry."
-        : "Open Settings → Model for this employee, then retry.",
+    "Open Settings → Model for this employee, then retry.",
   );
   return lines.join("\n");
 }
 
 type ErrorCategory =
-  | "memory"
-  | "runtime"
   | "network"
   | "timeout"
   | "authentication"
@@ -92,15 +86,6 @@ function stringInCauseChain(record: Record<string, unknown> | null, key: string)
 function classifyError(meta: ErrorMetadata, error: unknown): ErrorCategory {
   const haystack = `${meta.name} ${meta.message} ${meta.code ?? ""}`.toLowerCase();
 
-  // `OpenCodeRuntimeLostError`: the out-of-memory killer ended the runtime.
-  if (/opencode stopped because the server ran out of memory/.test(haystack)) return "memory";
-  if (
-    /opencode (did not start|stopped|could not open|rejected the generated|did not create a session)|installed opencode runtime|opencode's activity stream/.test(
-      haystack,
-    )
-  )
-    return "runtime";
-
   if (
     meta.status === 401 ||
     meta.status === 403 ||
@@ -141,10 +126,6 @@ function classifyError(meta: ErrorMetadata, error: unknown): ErrorCategory {
 
 function heading(category: ErrorCategory): string {
   switch (category) {
-    case "memory":
-      return "The server ran out of memory while running this work.";
-    case "runtime":
-      return "The OpenCode runtime could not complete this work.";
     case "network":
       return "Couldn’t reach the selected AI Model.";
     case "timeout":
@@ -166,20 +147,6 @@ function heading(category: ErrorCategory): string {
 
 function guidance(category: ErrorCategory, model: AIModel): string[] {
   const provider = model.provider;
-  if (category === "memory") {
-    return [
-      "• The system ended OpenCode, the program running this work, to free memory.",
-      "• Give the Genosyn host or container more memory, or add swap.",
-      "• Let fewer Routine Runs use this AI Model at once: Concurrent Routine Runs, under Advanced in Settings → Model.",
-    ];
-  }
-  if (category === "runtime") {
-    return [
-      "• Confirm the Genosyn installation includes its pinned OpenCode executable.",
-      "• Check available memory, process capacity, and the Genosyn server logs.",
-      "• Restart the application after correcting the reported runtime problem.",
-    ];
-  }
   if (category === "network") {
     return provider === "custom"
       ? [
@@ -202,7 +169,7 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
       ];
     }
     return [
-      "• OpenCode manages model retries within the Run or chat deadline.",
+      "• Genosyn retries the AI Model within the Run or chat deadline.",
       "• Confirm the model service is healthy and not overloaded.",
       "• Check proxy and load-balancer timeouts between Genosyn and the model API.",
       "• Retry once the service is responding normally.",
@@ -255,7 +222,7 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
       ];
     }
     return [
-      "• Set the model’s context window accurately so OpenCode can compact before the limit.",
+      "• Set the model’s context window accurately so Genosyn can compact before the limit.",
       "• Reduce unusually large Soul, Skill, attachment, or tool output content.",
     ];
   }
@@ -268,7 +235,7 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
       ];
     }
     return [
-      "• OpenCode manages transient model-service retries.",
+      "• Genosyn retries transient model-service failures.",
       "• Check the Run log for the reported failure and retry activity.",
       "• Retry later after checking the model service’s status or server logs.",
       "• If the failure persists, switch the employee to another AI Model.",

@@ -181,9 +181,8 @@ export function Routines() {
         while a <DocLink to="/docs/standdowns">Standdown</DocLink> covers it — its row then says{" "}
         <Strong>Stood down</Strong> and takes no place in line — while its AI Model is{" "}
         <DocLink to="/docs/models#unavailable">unavailable</DocLink>, or while Genosyn restarts for
-        an upgrade. A Run paused for a restart, while its AI Model was unavailable, or after the
-        server stopped its runtime, reads <Strong>Resuming</Strong>, is first in line, and
-        continues where it stopped. Open a row for
+        an upgrade. A Run paused for a restart, or while its AI Model was unavailable, reads{" "}
+        <Strong>Resuming</Strong>, is first in line, and continues where it stopped. Open a row for
         its Run log: a Run waiting for its AI Model or for an upgrade says so there. A long queue
         lists its first 100 Runs and says how many wait in all.
       </P>
@@ -745,9 +744,8 @@ Post it to the #morning channel.`}</Pre>
       <P>Waiting Runs start in this order, the same order Running and an employee&apos;s day show:</P>
       <UL>
         <LI>
-          <Strong>Paused Runs</Strong> — paused for a restart, while their AI Model was
-          unavailable, or after the server stopped their runtime — which were already working and
-          resume first.
+          <Strong>Paused Runs</Strong> — paused for a restart, or while their AI Model was
+          unavailable — which were already working and resume first.
         </LI>
         <LI>
           <Strong>Continuations</Strong> of unfinished work, which finish what a Run began.
@@ -999,8 +997,9 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         stopped Run is still finishing cleanup. This also prevents a repeated click after a lost
         response from starting duplicate work. Once that work has fully ended, a fresh click creates
         a new Run. Home&apos;s <Strong>Retry</Strong> keeps the failure alert and opens the original
-        Run while its cleanup is still in progress. The runner runs OpenCode (or the official Codex
-        app-server for subscription models) with the employee&apos;s context and stores the agent
+        Run while its cleanup is still in progress. The runner runs Genosyn&apos;s own harness (or
+        the official Codex app-server for subscription models) with the employee&apos;s context
+        and stores the agent
         transcript — the model&apos;s messages and tool trace, not captured CLI stdout — on{" "}
         <Code>Run.logContent</Code>. It records what each tool <Strong>returned</Strong>, not only
         what was called, and an oversized transcript is elided in the middle rather than cut off at
@@ -1322,25 +1321,6 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         the five restarts.
       </P>
 
-      <H3 id="paused-for-runtime">Paused after the server stopped its runtime</H3>
-      <P>
-        Each Run&apos;s model turn runs in a program of its own, OpenCode. When the server stops
-        that program in the middle of the work — on Linux nearly always because the machine or
-        container ran out of memory, and the system ends the program holding the most to free
-        some — the Run does not end in an Error. It pauses the way it does for a restart: back to
-        the queue as the same Run with its transcript, tokens, saved progress and Effects, and the
-        time it had left, then first in line to continue with a new runtime. Its log has a{" "}
-        <Code>[paused]</Code> line that says what stopped it, and says so when the server was out
-        of memory.
-      </P>
-      <P>
-        These pauses count toward the same five as restarts. A Run whose work keeps being cut off
-        ends as an <Strong>Error</Strong> that names the cause: when it was memory, give the
-        Genosyn host or container more memory or swap, or let fewer Runs use the AI Model at once
-        with <DocLink to="/docs/routines#concurrent-runs">Concurrent Routine Runs</DocLink>. A chat
-        whose runtime the server stopped reports the same cause instead of answering.
-      </P>
-
       <H3 id="crash-mid-run">The server stopped mid-run</H3>
       <P>
         A Run that was executing when the process died without pausing it — a crash, a power cut,
@@ -1519,8 +1499,9 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         <DocLink to="/docs/standdowns">Standdown</DocLink> when work needs to stop.
       </P>
       <P>
-        OpenCode manages temporary model-request retries for API-key and custom AI Models; the Codex
-        app-server manages subscription retries. These attempts remain inside the current Run. If
+        For API-key and custom AI Models, Genosyn&apos;s harness retries a temporary model-request
+        failure up to five times; the Codex app-server manages subscription retries. These attempts
+        remain inside the current Run. If
         the runtime cannot complete the request, the same Run ends
         <Strong> Error</Strong> — unless its AI Model is unavailable, when it{" "}
         <a href="#paused-for-unavailable-model">pauses</a> instead and owes no retry. Stopping the

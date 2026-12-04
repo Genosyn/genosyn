@@ -65,13 +65,21 @@ into its working directory. Everything under `data/` is gitignored.
 
 The cron-driven runner in `server/services/runner.ts` drives the employee's
 active model with a prompt composed from their Soul + Skills + Routine.
-Anthropic and OpenAI API keys, plus OpenAI-compatible custom endpoints, use
-the pinned OpenCode 1.18.31 binary and SDK. OpenCode manages model turns,
-tool execution, and context compaction; Genosyn supplies the company context,
-Grants, Approvals, and domain tools and persists the transcript and work state.
-The default `host` execution mode enables OpenCode's native coding tools for
-ordinary employee work, including shell commands. AI Employee commands —
-OpenCode's native coding tools, Genosyn's command tools, Repository
+Anthropic and OpenAI API keys, plus OpenAI-compatible custom endpoints, run
+through Genosyn's own harness in `server/services/agent/harness/`, inside the
+App's server process, with no separate runtime process per turn. `turn.ts`
+runs the loop through one adapter per wire format: `anthropicMessages.ts`
+(Anthropic Messages API), `openaiResponses.ts` (OpenAI Responses API with
+`store: false`, so nothing is stored at OpenAI), and `chatCompletions.ts`
+(OpenAI-compatible chat completions). The harness runs the tools the model
+calls one at a time through the turn's tool registry (Grants,
+`find_tools`/`call_tool` discovery, company writes in order), retries
+transient model failures, and compacts the context as it fills; Genosyn
+supplies the company context, Grants, Approvals, and domain tools and persists
+the transcript and work state. The default `host` execution mode enables
+Genosyn's coding tools (`bash`, `read_file`, `write_file`, `edit_file`,
+`list_dir`, `glob`, `grep`) for ordinary employee work, including shell
+commands. AI Employee commands — Genosyn's coding and command tools, Repository
 work-session commands, command Checks, and server-managed Git — run directly on
 the host (inside the App container when using Docker) with the App process
 user's filesystem and network authority. A working directory, tool permission,
@@ -79,7 +87,7 @@ command allowlist, or Grant is not an OS sandbox, and no Docker security
 options are required. `disabled` exposes no coding tools and materializes no
 employee repositories. A config that still selects the removed `bubblewrap`
 mode starts with command execution disabled and logs a warning. Restricted
-review turns also omit native coding. Repository work sessions receive only
+review turns also omit coding tools. Repository work sessions receive only
 `repository_*` tools, retaining their own worktrees, command policy, review,
 and delivery lifecycle.
 
@@ -87,9 +95,10 @@ An OpenAI subscription model continues to use the official pinned
 `@openai/codex` app-server with a locked temporary `CODEX_HOME` and a separate
 empty scratch directory, in host or disabled mode. Subscription coding uses
 Genosyn's coding wrappers in host mode. Model credentials remain encrypted on
-the AI Model row. API-key requests pass through a per-turn Genosyn proxy, so
-OpenCode receives only a disposable proxy token. Runtime authentication and state are temporary and never
-stored in employee working directories. Genosyn provides the product tools
+the AI Model row. API-key requests pass through a per-turn model proxy
+(`server/services/agent/modelProxy.ts`), so the harness receives only a
+disposable proxy token. Runtime authentication and state are temporary and
+never stored in employee working directories. Genosyn provides the product tools
 (Routines/Todos/Journal/Memory/Bases/attachments), browser tools when enabled,
 and company-configured HTTP MCP servers. User-configured stdio MCP servers run
 in host mode and are omitted in disabled mode. The agent transcript is written

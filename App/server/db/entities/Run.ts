@@ -307,10 +307,9 @@ export class Run {
   pausedAt!: Date | null;
 
   /**
-   * How many times this Run has been paused, for a restart, while its AI
-   * Model was unavailable, or after the system ended its runtime; bounds how
-   * often it resumes. Above zero on a `queued` Run, it is paused and waits to
-   * resume.
+   * How many times this Run has been paused, for a restart or while its AI
+   * Model was unavailable; bounds how often it resumes. Above zero on a
+   * `queued` Run, it is paused and waits to resume.
    */
   @Column({ type: "integer", default: 0 })
   pauseCount!: number;
@@ -322,9 +321,9 @@ export class Run {
   /**
    * Why it was last paused: Genosyn restarting (`restart`, `upgrade`), its
    * AI Model being unavailable (`outage` — `services/modelAvailability.ts`),
-   * waiting on a person (`person`), or the system ending the program that ran
-   * its turn, nearly always for want of memory (`runtime` —
-   * `services/agent/runtimeLoss.ts`). Null for a Run never paused, and for one
+   * waiting on a person (`person`), or — set only by Genosyn 1.308.1 — the
+   * system ending the separate OpenCode process that ran its turn (`runtime`).
+   * Null for a Run never paused, and for one
    * paused before the reason was recorded, which was always a restart. None is
    * a Standdown: nobody decided the work should stop.
    */

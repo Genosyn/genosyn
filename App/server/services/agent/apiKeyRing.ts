@@ -16,8 +16,8 @@ import { handOutKey, turnOrder } from "../modelKeyPool.js";
  * An AI Model's API keys at run time: a pool that sessions are spread across.
  *
  * An Anthropic or OpenAI AI Model holds any number of API keys, all equals.
- * Each **session** — one OpenCode session against the per-turn model proxy
- * (`opencodeProxy.ts`): a chat reply, a Routine Run's work or a Check fix, a
+ * Each **session** — one harness turn against the per-turn model proxy
+ * (`modelProxy.ts`): a chat reply, a Routine Run's work or a Check fix, a
  * Repository work-session turn, a delegated copy, a restricted turn — opens on
  * the key whose turn it is (`modelKeyPool.ts`: round-robin over the keys that
  * aren't resting, from a random starting place) and sends every request on
@@ -29,8 +29,8 @@ import { handOutKey, turnOrder } from "../modelKeyPool.js";
  *
  * When the provider refuses the key a request went out on, for a reason that
  * belongs to the key, the proxy sends the very same request on the next key
- * in turn — before a single byte of the reply has reached OpenCode, so the AI
- * Employee never sees it — and the rest of the session stays on the key that
+ * in turn — before a single byte of the reply has reached the harness, so the
+ * AI Employee never sees it — and the rest of the session stays on the key that
  * answered. What moves a request to another key ({@link classifyKeyRefusal}):
  *   - 401: the key is invalid, revoked or disabled;
  *   - 403: the key's organization or workspace may not do this;
@@ -39,7 +39,7 @@ import { handOutKey, turnOrder } from "../modelKeyPool.js";
  * Every other answer is about the request or the service, and another key
  * would get the same one: a bad request or an over-long prompt (400, 413), an
  * unknown model (404), the provider failing or overloaded (5xx, 529), or no
- * answer at all. Those go back to OpenCode at once, which retries the
+ * answer at all. Those go back to the harness at once, which retries the
  * transient ones itself. Keep the two apart: a refused key is this module's
  * business, a failing service is not.
  *
@@ -52,7 +52,7 @@ import { handOutKey, turnOrder } from "../modelKeyPool.js";
  * key is refused, the proxy answers with a real error from the provider: the
  * last one, unless an earlier key was only rate-limited — then that rate
  * limit, because the request can still succeed once the limit resets and
- * OpenCode waits and retries a 429 where it gives up on a 401.
+ * the harness waits and retries a 429 where it gives up on a 401.
  */
 
 /** How long a key the provider refused outright rests: invalid, forbidden, out of credit. */

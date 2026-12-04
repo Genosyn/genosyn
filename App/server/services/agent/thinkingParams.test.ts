@@ -5,30 +5,30 @@ import type { ModelEffort } from "../../../shared/modelEffort.js";
 import {
   ADAPTIVE_THINKING_OUTPUT_LIMIT,
   codexThinking,
-  openCodeThinking,
+  thinkingFor,
   THINKING_BUDGETS,
   ThinkingLevelError,
 } from "./thinkingParams.js";
 
 /**
  * The mapping from (AI Model kind, model, level) to each runtime's real
- * parameters. `opencodeIntegration.test.ts` checks the same options reach the
+ * parameters. `harness/adapters.test.ts` checks the same options reach the
  * request body a fake upstream receives; this pins every combination.
  */
 
 const ADAPTIVE = { type: "adaptive", display: "summarized" };
 
-describe("OpenCode options for Claude", () => {
+describe("provider options for Claude", () => {
   const opus47 = { provider: "anthropic" as const, model: "claude-opus-4-7" };
   const opus55 = { provider: "anthropic" as const, model: "claude-opus-5-5" };
 
   test("a level on a Claude 4.6+ model is adaptive thinking at that effort, with room", () => {
     for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
-      assert.deepEqual(openCodeThinking(opus47, level), {
+      assert.deepEqual(thinkingFor(opus47, level), {
         options: { thinking: ADAPTIVE, effort: level },
         outputLimit: ADAPTIVE_THINKING_OUTPUT_LIMIT,
       });
-      assert.deepEqual(openCodeThinking(opus55, level), {
+      assert.deepEqual(thinkingFor(opus55, level), {
         options: { thinking: ADAPTIVE, effort: level },
         outputLimit: ADAPTIVE_THINKING_OUTPUT_LIMIT,
       });
@@ -36,35 +36,35 @@ describe("OpenCode options for Claude", () => {
   });
 
   test("Off on a model that thinks only when asked sends nothing", () => {
-    assert.deepEqual(openCodeThinking(opus47, "none", { summaries: true }), { options: {} });
+    assert.deepEqual(thinkingFor(opus47, "none", { summaries: true }), { options: {} });
   });
 
   test("the model's own default sends nothing, unless chat wants to see a model that always thinks", () => {
     // Routines: nothing at all, on any model.
-    assert.deepEqual(openCodeThinking(opus55, null), { options: {} });
-    assert.deepEqual(openCodeThinking(opus47, undefined), { options: {} });
+    assert.deepEqual(thinkingFor(opus55, null), { options: {} });
+    assert.deepEqual(thinkingFor(opus47, undefined), { options: {} });
     // Chat on a model that thinks anyway: only asked to show it.
-    assert.deepEqual(openCodeThinking(opus55, null, { summaries: true }), {
+    assert.deepEqual(thinkingFor(opus55, null, { summaries: true }), {
       options: { thinking: ADAPTIVE },
       outputLimit: ADAPTIVE_THINKING_OUTPUT_LIMIT,
     });
     // Chat on a model that does not think by itself stays as it is.
-    assert.deepEqual(openCodeThinking(opus47, null, { summaries: true }), { options: {} });
+    assert.deepEqual(thinkingFor(opus47, null, { summaries: true }), { options: {} });
   });
 
   test("an older Claude model thinks within a budget, without an effort", () => {
     const sonnet45 = { provider: "anthropic" as const, model: "claude-sonnet-4-5-20250929" };
     for (const level of ["low", "medium", "high", "max"] as const) {
-      assert.deepEqual(openCodeThinking(sonnet45, level), {
+      assert.deepEqual(thinkingFor(sonnet45, level), {
         options: { thinking: { type: "enabled", budgetTokens: THINKING_BUDGETS[level] } },
       });
     }
-    assert.deepEqual(openCodeThinking(sonnet45, "none"), { options: {} });
-    assert.deepEqual(openCodeThinking(sonnet45, null, { summaries: true }), { options: {} });
+    assert.deepEqual(thinkingFor(sonnet45, "none"), { options: {} });
+    assert.deepEqual(thinkingFor(sonnet45, null, { summaries: true }), { options: {} });
   });
 
   test("Claude Opus 4.5 takes its effort with a budget", () => {
-    assert.deepEqual(openCodeThinking({ provider: "anthropic", model: "claude-opus-4-5" }, "medium"), {
+    assert.deepEqual(thinkingFor({ provider: "anthropic", model: "claude-opus-4-5" }, "medium"), {
       options: {
         effort: "medium",
         thinking: { type: "enabled", budgetTokens: THINKING_BUDGETS.medium },
@@ -81,23 +81,28 @@ describe("OpenCode options for Claude", () => {
   });
 });
 
-describe("OpenCode options for OpenAI and custom endpoints", () => {
+describe("provider options for OpenAI and custom endpoints", () => {
   test("an OpenAI level is its reasoning effort with a summary", () => {
     for (const level of ["none", "low", "medium", "high", "xhigh"] as const) {
-      assert.deepEqual(openCodeThinking({ provider: "openai", model: "gpt-5.5" }, level), {
+      assert.deepEqual(thinkingFor({ provider: "openai", model: "gpt-5.5" }, level), {
         options: { reasoningEffort: level, reasoningSummary: "auto" },
       });
     }
-    assert.deepEqual(openCodeThinking({ provider: "openai", model: "gpt-5" }, "minimal"), {
+    assert.deepEqual(thinkingFor({ provider: "openai", model: "gpt-5" }, "minimal"), {
       options: { reasoningEffort: "minimal", reasoningSummary: "auto" },
     });
   });
 
-  test("at its own default an OpenAI model is only asked for the summary chat shows", () => {
-    assert.deepEqual(openCodeThinking({ provider: "openai", model: "o3" }, null, { summaries: true }), {
-      options: { reasoningSummary: "auto" },
+  test("at its own default an OpenAI model is sent that level, and the summary only for chat", () => {
+    // GPT-5.1's API default is `none`; the picker shows Medium as its default.
+    assert.deepEqual(thinkingFor({ provider: "openai", model: "gpt-5.1" }, null), {
+      options: { reasoningEffort: "medium" },
     });
-    assert.deepEqual(openCodeThinking({ provider: "openai", model: "o3" }, null), { options: {} });
+    assert.deepEqual(thinkingFor({ provider: "openai", model: "o3" }, null, { summaries: true }), {
+      options: { reasoningEffort: "medium", reasoningSummary: "auto" },
+    });
+    // A default nobody has published is left to the API.
+    assert.deepEqual(thinkingFor({ provider: "openai", model: "gpt-6-astra" }, null), { options: {} });
   });
 
   test("a custom endpoint with levels turned on gets reasoning_effort, and only then", () => {
@@ -108,10 +113,10 @@ describe("OpenCode options for OpenAI and custom endpoints", () => {
       customThinkingLevels: true,
     };
     for (const level of ["none", "low", "medium", "high"] as const) {
-      assert.deepEqual(openCodeThinking(on, level), { options: { reasoningEffort: level } });
+      assert.deepEqual(thinkingFor(on, level), { options: { reasoningEffort: level } });
     }
-    assert.deepEqual(openCodeThinking(on, null, { summaries: true }), { options: {} });
-    assert.deepEqual(openCodeThinking({ ...on, customThinkingLevels: false }, null), {
+    assert.deepEqual(thinkingFor(on, null, { summaries: true }), { options: {} });
+    assert.deepEqual(thinkingFor({ ...on, customThinkingLevels: false }, null), {
       options: {},
     });
   });
@@ -122,9 +127,9 @@ describe("OpenCode options for OpenAI and custom endpoints", () => {
       [{ provider: "openai" as const, model: "gpt-4o" }, "low"],
       [{ provider: "anthropic" as const, model: "claude-3-haiku-20240307" }, "max"],
     ] as const) {
-      assert.throws(() => openCodeThinking(model, level as ModelEffort), ThinkingLevelError);
+      assert.throws(() => thinkingFor(model, level as ModelEffort), ThinkingLevelError);
       // …while its own default always runs.
-      assert.deepEqual(openCodeThinking(model, null, { summaries: true }), { options: {} });
+      assert.deepEqual(thinkingFor(model, null, { summaries: true }), { options: {} });
     }
   });
 });

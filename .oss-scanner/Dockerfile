@@ -6,8 +6,8 @@
 # own layer (Claude Code, debuggers, compilers) and scans the finished image
 # with NO network. So everything a scan needs to build, start, and test
 # Genosyn offline is fetched here: npm dependencies (including the pinned
-# OpenCode and Codex binaries), native addons, and a Chromium for the browser
-# tests. The checkout lives at /src, built in place, exactly as maintainers
+# Codex binary), native addons, and a Chromium for the browser tests. The
+# checkout lives at /src, built in place, exactly as maintainers
 # build it from source. See .oss-scanner/threat_model.md for what to look at
 # and how to run things.
 #
@@ -56,9 +56,9 @@ RUN apt-get update \
 
 # Dependencies first, from the lockfiles only, so editing source does not
 # reinstall them on a rebuild. `npm ci` installs exactly the lockfile. App's
-# optional dependencies carry the platform binaries for the pinned OpenCode
-# (opencode-ai) and Codex (@openai/codex) runtimes and @napi-rs/canvas. The npm
-# cache is kept on purpose so pure-JS reinstalls can work with `--offline`.
+# optional dependencies carry the platform binaries for the pinned Codex
+# (@openai/codex) runtime and @napi-rs/canvas. The npm cache is kept on
+# purpose so pure-JS reinstalls can work with `--offline`.
 COPY App/package.json App/package-lock.json /src/App/
 COPY Connect/package.json Connect/package-lock.json /src/Connect/
 COPY Home/package.json Home/package-lock.json /src/Home/
@@ -88,14 +88,12 @@ RUN cd /src/App && npm run build
 RUN cd /src/Connect && npm run build
 RUN cd /src/Home && npm run build
 
-# The pinned agent runtimes must start offline. App/Dockerfile fails its build
-# on a wrong OpenCode; here a mismatch is only reported, so the rest of the
-# App can still be scanned. The pin is read from App/package.json.
+# The pinned Codex app-server must start offline. A runtime that does not is
+# only reported, so the rest of the App can still be scanned.
 RUN cd /src/App; \
-    pinned=$(node -p "require('./package.json').dependencies['opencode-ai']"); \
-    actual=$(./node_modules/.bin/opencode --version 2>&1); \
-    echo "OpenCode $actual (pinned $pinned); Codex $(./node_modules/.bin/codex --version 2>&1)"; \
-    if [ "$actual" != "$pinned" ]; then echo "WARNING: OpenCode $actual is not the pinned $pinned"; fi
+    actual=$(./node_modules/.bin/codex --version 2>&1); \
+    echo "Codex $actual"; \
+    case "$actual" in codex-cli*) ;; *) echo "WARNING: the Codex app-server did not start: $actual" ;; esac
 
 # --- Cheap tests -------------------------------------------------------------
 # Run the unit suites so the image is known to work, but never let a failing

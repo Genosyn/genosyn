@@ -109,12 +109,12 @@ export const PRODUCTS: ProductDef[] = [
       },
     ],
     employees: {
-      heading: "OpenCode runs the AI work",
-      body: "OpenCode runs API-key and custom models, managing the model loop, coding tools, and context compaction. Genosyn supplies the Soul, Skills, and company tool registry, enforces Grants and Approvals, and records the work. Coding runs directly in the App container by default, and operators can switch command execution off. Eligible OpenAI subscription models keep using the official Codex app-server.",
+      heading: "Genosyn's own harness runs the AI work",
+      body: "Genosyn's own harness runs API-key and custom models inside the App's server process, managing the model loop, coding tools, and context compaction. Genosyn supplies the Soul, Skills, and company tool registry, enforces Grants and Approvals, and records the work. Coding runs directly in the App container by default, and operators can switch command execution off. Eligible OpenAI subscription models keep using the official Codex app-server.",
       bullets: [
         {
           title: "Tools match the deployment",
-          body: "OpenCode's native coding tools are on by default for ordinary employee work, running with the App process user's authority inside the App container, with no OS sandbox. Disabled mode omits coding. Browser tools drive Chromium with a host allowlist and human takeover for captchas.",
+          body: "Genosyn's coding tools are on by default for ordinary employee work, running with the App process user's authority inside the App container, with no OS sandbox. Disabled mode omits coding. Browser tools drive Chromium with a host allowlist and human takeover for captchas.",
         },
         {
           title: "Memory that persists",
@@ -145,7 +145,7 @@ export const PRODUCTS: ProductDef[] = [
       },
       {
         q: "Do I need to install a provider CLI or wrapper per model?",
-        a: "No separate runtime setup is required. Genosyn bundles and manages pinned OpenCode for API-key and custom models. Eligible OpenAI subscription models use the official pinned Codex app-server, also managed by Genosyn.",
+        a: "No separate runtime setup is required. API-key and custom models run in Genosyn's own harness, inside the App's server process. Eligible OpenAI subscription models use the official pinned Codex app-server, which Genosyn manages.",
       },
     ],
     docsPath: "/docs/employees",

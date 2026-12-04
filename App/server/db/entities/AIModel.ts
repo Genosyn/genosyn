@@ -21,10 +21,11 @@ export type ContextWindowSource = "probed" | "manual";
  * model from an employee never deletes it; removing it from the company is
  * refused while anyone still uses it.
  *
- * API-key and custom models run through the pinned OpenCode runtime. OpenAI
- * subscription models run through the pinned official Codex app-server with
- * the same Genosyn tool registry, one turn at a time across every employee
- * on the model (`withSubscriptionModelLock` is keyed by this row's id).
+ * API-key and custom models run through Genosyn's own harness, in the App's
+ * process (`services/agent/harness/`). OpenAI subscription models run through
+ * the pinned official Codex app-server with the same Genosyn tool registry,
+ * one turn at a time across every employee on the model
+ * (`withSubscriptionModelLock` is keyed by this row's id).
  * Credentials are always encrypted in `configJson`, with the company's scope;
  * a managed ChatGPT session is materialized only into a private temporary
  * `CODEX_HOME` for login or a turn.
@@ -88,9 +89,12 @@ export class AIModel {
    * a default: guessing high fails the run, guessing low truncates work that
    * would have fit.
    *
-   * OpenCode receives a known window for its context compaction. When it is
-   * unknown, the runtime uses its own fallback; the UI still reports unknown
-   * rather than presenting that fallback as a provider-reported limit.
+   * The harness compacts against a known window
+   * (`services/agent/harness/compaction.ts`). When it is unknown, the harness
+   * makes room only when the provider refuses a prompt as too long, and bounds
+   * tool results by a fixed default (`services/agent/toolResultBudget.ts`); the
+   * UI still reports unknown rather than presenting any fallback as a
+   * provider-reported limit.
    */
   @Column({ type: "integer", nullable: true })
   contextWindow!: number | null;

@@ -5,8 +5,9 @@ import { globTool, grepTool } from "./codingSearch.js";
 import type { CodingToolContext } from "./codingShared.js";
 
 /**
- * Coding adapters for the official Codex subscription runtime. Ordinary
- * API-key/custom turns use OpenCode's native coding tools instead.
+ * Genosyn's coding tools — a shell, file reads and edits, and search — offered
+ * through the turn's registry to both runtimes: Genosyn's harness for API-key
+ * and custom AI Models, the official Codex app-server for subscription models.
  */
 
 export type { CodingToolContext } from "./codingShared.js";

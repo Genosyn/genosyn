@@ -25,7 +25,7 @@ import {
 import { acquireChatWorkloadLease, releaseChatWorkloadLease } from "./workloadLeases.js";
 
 /**
- * A durable chat turn's activity, end to end: a real OpenCode runtime driving
+ * A durable chat turn's activity, end to end: Genosyn's real harness driving
  * a scripted AI Model, the durable worker, and the rows a Member's browser
  * reads. Each test is a situation the chat used to show as three typing dots
  * — a tool call, a stop, a thread already busy, a retry — and checks what is

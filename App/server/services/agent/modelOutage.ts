@@ -391,7 +391,7 @@ const ATTACHED = Symbol.for("genosyn.modelUnavailable");
 /**
  * Remember on an error that the runtime saw the AI Model's service fail while
  * the turn ran, so {@link classifyModelError} reports the precise cause — the
- * proxy saw a refused connection where OpenCode only says "HTTP 502".
+ * proxy saw a refused connection where the harness only sees the proxy's 502.
  */
 export function markModelUnavailable<T>(error: T, unavailability: ModelUnavailability): T {
   const record = asRecord(error);
@@ -442,12 +442,13 @@ function providerText(record: Record<string, unknown>): string {
  * problems.
  *
  * Only an error built from the service's answer has a status or words worth
- * reading: the one `openCodeError` makes, which always carries what the
- * provider said on `providerDetail`. Genosyn's own errors carry HTTP statuses
- * and messages too — the status a route answers with, such as the 502 of a
- * letter that could not be written, the OpenCode server's own, a message that
- * happens to say "overloaded" — and those say nothing about the AI Model, so
- * they are never read as one. Work that fails on its own terms and knows the
+ * reading: the ones the harness makes (`modelRequestError`,
+ * `streamedModelError` in `harness/requestError.ts`), which always carry what
+ * the provider said on `providerDetail`. Genosyn's own errors carry HTTP
+ * statuses and messages too — the status a route answers with, such as the 502
+ * of a letter that could not be written, a message that happens to say
+ * "overloaded" — and those say nothing about the AI Model, so they are never
+ * read as one. Work that fails on its own terms and knows the
  * turn's model was unavailable says so with {@link markModelUnavailable}.
  */
 export function classifyModelError(error: unknown): ModelUnavailability | null {
@@ -486,7 +487,8 @@ export function classifyModelError(error: unknown): ModelUnavailability | null {
   const transport = classifyModelTransportError(error);
   if (transport) return transport;
   // A streamed error with no status: Anthropic sends an overloaded error as an
-  // event after a 200, and OpenCode reports it by the provider's words alone.
+  // event after a 200, and the harness reports it by the provider's words alone
+  // (`streamedModelError`).
   const words = fromService.map((record) => providerText(record)).join("\n").toLowerCase();
   if (/\boverloaded(_error)?\b/.test(words)) return modelUnavailability("overloaded", { code: "overloaded_error" });
   return null;

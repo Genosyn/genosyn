@@ -21,6 +21,11 @@ import {
   resolveRecoveryScope,
 } from "./workRecoveryScope.js";
 
+/**
+ * Recorded by attempts that ran on OpenCode with its native coding tools.
+ * Genosyn's own coding tools took their place, so a retry of such work needs
+ * them: it is met when the turn's registry offers `bash`.
+ */
 export const NATIVE_CODING_CAPABILITY = "$native_coding";
 const NON_WORK_TOOLS = new Set([
   "find_tools",
@@ -70,7 +75,6 @@ export async function prepareRetryCapabilities(args: {
   token: string;
   employeeId: string;
   registry: ToolRegistry;
-  nativeCoding: boolean;
   requiredTools?: string[];
   inherited?: RetryCapabilityRecorder;
 }): Promise<RetryCapabilityRecorder> {
@@ -84,7 +88,7 @@ export async function prepareRetryCapabilities(args: {
     }
     const missing = [...new Set(names)].filter((name) =>
       name === NATIVE_CODING_CAPABILITY
-        ? !args.nativeCoding
+        ? !args.registry.resolve("bash") || dead.has("bash")
         : !args.registry.resolve(name) || dead.has(name),
     );
     const families = new Set(

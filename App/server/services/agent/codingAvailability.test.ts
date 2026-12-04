@@ -9,7 +9,7 @@ import {
   type CodingExecutionMode,
 } from "./codingAvailability.js";
 
-test("the shipped OpenCode host default is available without sandbox setup", () => {
+test("the shipped host default is available without sandbox setup", () => {
   assert.equal(config.agent.codingTools.executionMode, "host");
   assert.equal(config.agent.codingTools.allowUnsafeHostExecution, true);
   assert.deepEqual(codingRuntimeAvailability(), { available: true, reason: null });

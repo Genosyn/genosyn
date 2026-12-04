@@ -39,7 +39,7 @@ type PageCopy = {
 const PAGES: Record<string, PageCopy> = {
   "ai-employees": {
     does: "Six pieces make one AI Employee.",
-    staff: "OpenCode runs the AI work.",
+    staff: "Genosyn's own harness runs the AI work.",
     caption: "An AI Employee mid-Run at 06:00, one exception stacked.",
     crop: "screen",
     stop: { kind: "decision", line: "One exception is waiting for a Member to answer." },

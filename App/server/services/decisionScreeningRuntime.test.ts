@@ -17,12 +17,12 @@ import { raiseDecision } from "./decisionIntake.js";
 import { screenDecision } from "./decisionScreening.js";
 
 /**
- * The Decision screen through the real model runtime (OpenCode), against a
+ * The Decision screen through the real model runtime (Genosyn's harness), against a
  * loopback OpenAI-compatible model: the asking employee's own AI Model is
  * found, shown only the company's numbered instructions and the question as
  * data, offered exactly one tool, and its answer decides whether a row is
- * created. No other test crosses the real runtime, so this is the one that
- * catches a tool-name or wiring mistake the stubs cannot.
+ * created. It catches a tool-name or wiring mistake between the screen and the
+ * runtime that a stubbed runtime cannot.
  */
 
 before(initTestDb);
@@ -75,7 +75,7 @@ async function loopbackModel(verdict: Record<string, unknown>) {
                   id: "call_screen",
                   type: "function",
                   function: {
-                    name: "genosyn_submit_decision_screen",
+                    name: "submit_decision_screen",
                     arguments: JSON.stringify(verdict),
                   },
                 },
@@ -177,7 +177,7 @@ describe("through the real model runtime", () => {
       // Exactly one tool reached the model: the submission tool.
       assert.deepEqual(
         (body.tools ?? []).map((tool) => tool.function.name),
-        ["genosyn_submit_decision_screen"],
+        ["submit_decision_screen"],
       );
       const text = (content: unknown) =>
         typeof content === "string" ? content : JSON.stringify(content);

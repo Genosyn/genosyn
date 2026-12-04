@@ -12,7 +12,7 @@ import { Run } from "../db/entities/Run.js";
 import { encryptSecret } from "../lib/secret.js";
 import { closeTestDb, initTestDb, insert, resetTestDb } from "../test/dbHarness.js";
 import { insertEmployeeModel } from "../test/modelFixtures.js";
-import { openCodeError } from "./agent/opencodeEvents.js";
+import { modelRequestError } from "./agent/harness/requestError.js";
 import { agentRuntime } from "./agent/runtime.js";
 import {
   checkModelAvailabilityNow,
@@ -116,12 +116,9 @@ function routineName(params: Parameters<typeof agentRuntime.run>[0]): string {
   return /^## Routine: (.+)$/m.exec(first && "text" in first ? first.text : "")?.[1] ?? "?";
 }
 
-/** What OpenCode throws once its retries are spent on a server that keeps failing. */
+/** What the harness throws once its retries are spent on a server that keeps failing. */
 function gatewayError(): Error {
-  return openCodeError({
-    name: "APIError",
-    data: { message: "Bad Gateway", statusCode: 502, isRetryable: true },
-  } as never);
+  return modelRequestError(502, JSON.stringify({ error: { message: "Bad Gateway" } }));
 }
 
 // 2026-10-02: the vLLM server behind Jamie's model restarted for six minutes.

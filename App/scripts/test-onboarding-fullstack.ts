@@ -258,7 +258,7 @@ try {
   assert(serverLog.includes("[fullstack-model-probe] verified"));
   const models = await read<Array<{ status: string; isActive: boolean }>>(`${employeeBase}/models`);
   assert(models.some((model) => model.status === "connected" && model.isActive));
-  record("Connected an AI Model through real OpenCode and a local streaming tool-use test");
+  record("Connected an AI Model through the real harness and a local streaming tool-use test");
 
   await page.getByRole("button", { name: "Choose Routines", exact: true }).click();
   await page.getByRole("heading", { name: "Suggested Routines", exact: true }).waitFor();
@@ -537,7 +537,7 @@ try {
     );
   }
 
-  // Exercise actual OpenCode, the scoped failure-report tool, persistence, and
+  // Exercise the real harness, the scoped failure-report tool, persistence, and
   // browser Run log together. Only the loopback model replies are deterministic.
   const runtimeCases = [
     ["qa-routine-success", "completed", "Completed"],
@@ -675,7 +675,7 @@ try {
       ),
     });
     await page.keyboard.press("Escape");
-    record(`Routine Run persisted and displayed ${label} through the pinned OpenCode runtime`);
+    record(`Routine Run persisted and displayed ${label} through the real harness`);
   }
 
   // The production scheduler, runner, and MCP tools own the chain. Only model

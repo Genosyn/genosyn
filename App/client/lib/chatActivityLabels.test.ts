@@ -110,7 +110,7 @@ describe("a step's label", () => {
     assert.equal(describeChatToolCall("", null).active, "Using a tool");
   });
 
-  test("a worker's call and an OpenCode wire name both resolve to the tool", () => {
+  test("a worker's call and the legacy genosyn_ wire name both resolve to the tool", () => {
     const worker = describeChatToolCall("[worker:Pricing] search_web", { query: "spot" });
     assert.equal(worker.worker, "Pricing");
     assert.equal(worker.active, "Searching the web for");

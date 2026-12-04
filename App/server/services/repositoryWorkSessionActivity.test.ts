@@ -359,7 +359,7 @@ describe("SessionActivityRecorder", () => {
     assert.deepEqual(detail(rows[2]), { attempt: 2, maxAttempts: 11, delayMs: 500 });
   });
 
-  test("OpenCode compaction and retries preserve unavailable counts without inventing totals", async () => {
+  test("a compaction and a retry reported without counts keep them unavailable rather than inventing totals", async () => {
     const rec = recorder();
     rec.compact({ evicted: null, freedTokens: null, reason: "budget" });
     rec.retry({ attempt: 2, maxAttempts: null, delayMs: 500, reason: "HTTP 503" });
@@ -369,7 +369,7 @@ describe("SessionActivityRecorder", () => {
     assert.deepEqual(
       rows.map((row) => [row.kind, row.summary]),
       [
-        ["compact", "OpenCode compacted the conversation to fit the model context window"],
+        ["compact", "Compacted the conversation to fit the model context window"],
         ["retry", "Model call retried (2): HTTP 503"],
       ],
     );

@@ -532,7 +532,7 @@ describe("call_tool dispatch", () => {
     assert.ok(out.content.includes("catalogue"));
   });
 
-  test("call_tool and the registry accept the genosyn_ name OpenCode shows the model", async () => {
+  test("call_tool and the registry accept the legacy genosyn_ wire name", async () => {
     const echo: AgentTool = {
       name: "postgres_query",
       description: "Run a query",

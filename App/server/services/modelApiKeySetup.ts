@@ -11,7 +11,7 @@ import {
   type StoredApiKey,
 } from "./modelApiKeys.js";
 import { pruneKeyHealth } from "./modelKeyHealth.js";
-import { verifyOpenCodeModel, withOnlyKey } from "./modelSetup.js";
+import { verifyHarnessModel, withOnlyKey } from "./modelSetup.js";
 
 /**
  * Adding, removing and reordering an API-key AI Model's keys (the storage is
@@ -91,7 +91,7 @@ export async function addApiKey(
   requireApiKeyModel(model);
   if (findApiKey(readApiKeys(model.configJson), apiKey)) throw new ModelSetupError(DUPLICATE, 400);
   const key = newStoredApiKey(apiKey, companyId);
-  await verifyOpenCodeModel(withOnlyKey(model, key));
+  await verifyHarnessModel(withOnlyKey(model, key));
   const saved = await editKeys(model, { sameModel: true }, (keys) => {
     // Someone may have added the same key while this one was being tested.
     if (findApiKey(keys, apiKey)) throw new ModelSetupError(DUPLICATE, 400);

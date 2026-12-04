@@ -86,7 +86,7 @@ after(async () => {
 type RuntimeParams = Parameters<typeof agentRuntime.run>[0];
 type RuntimeResult = Awaited<ReturnType<typeof agentRuntime.run>>;
 
-/** What OpenCode throws once its retries are spent on an overloaded service. */
+/** What the harness throws once its retries are spent on an overloaded service. */
 function overloadedError(): Error {
   return Object.assign(new Error("The AI Model request failed (HTTP 529)."), {
     status: 529,

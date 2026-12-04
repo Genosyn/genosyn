@@ -409,7 +409,7 @@ describe("the OSS Scanner image (.oss-scanner/Dockerfile)", () => {
   const packages = buildablePackages();
   const testRuns = runs.filter((run) => /\bnpm (run )?test\b|\btsx --test\b/.test(run.text));
   const bootRun = runs.find((run) => run.text.includes("/api/health"));
-  const runtimeRun = runs.find((run) => run.text.includes("opencode --version"));
+  const runtimeRun = runs.find((run) => run.text.includes("codex --version"));
 
   test("is a non-empty Dockerfile within the scanner's file limit", () => {
     assert.ok(instructions.length > 0);
@@ -616,29 +616,20 @@ describe("the OSS Scanner image (.oss-scanner/Dockerfile)", () => {
   });
 
   test("reports the pinned agent runtime without failing the build", () => {
-    assert.ok(runtimeRun, "the image must report the OpenCode it installed");
-    assert.match(runtimeRun.text, /require\('\.\/package\.json'\)\.dependencies\['opencode-ai'\]/);
-    const pinned = packageJson("App/package.json").dependencies?.["opencode-ai"];
-    assert.ok(pinned, "App/package.json must pin opencode-ai");
-
-    const binaries = (opencodeVersion: string | null) => (src: string) => {
+    assert.ok(runtimeRun, "the image must report the Codex runtime it installed");
+    const binaries = (codex: boolean) => (src: string) => {
       const bin = path.join(src, "App", "node_modules", ".bin");
       fs.mkdirSync(bin, { recursive: true });
-      fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\necho codex-cli 0.0.0\n", {
-        mode: 0o755,
-      });
-      if (opencodeVersion !== null) {
-        fs.writeFileSync(path.join(bin, "opencode"), `#!/bin/sh\necho ${opencodeVersion}\n`, {
+      if (codex)
+        fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\necho codex-cli 0.0.0\n", {
           mode: 0o755,
         });
-      }
     };
-    for (const [scenario, version, warns] of [
-      ["the pinned OpenCode", pinned, false],
-      ["another OpenCode", "0.0.1", true],
-      ["no OpenCode at all", null, true],
+    for (const [scenario, codex, warns] of [
+      ["the pinned Codex", true, false],
+      ["no Codex at all", false, true],
     ] as const) {
-      const result = simulate(runtimeRun, { FAKE_NODE_PRINT: pinned }, binaries(version));
+      const result = simulate(runtimeRun, {}, binaries(codex));
       assert.equal(result.status, 0, `${scenario} must not fail the build: ${result.output}`);
       if (warns) assert.match(result.output, /WARNING/, `${scenario} must be reported`);
       else assert.doesNotMatch(result.output, /WARNING/, scenario);

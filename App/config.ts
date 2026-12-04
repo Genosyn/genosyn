@@ -102,7 +102,7 @@ export const config = {
     bootstrapMasterAdminEmail: "",
   },
 
-  // AI Employee execution controls. OpenCode runs directly on the host by
+  // AI Employee execution controls. Coding tools run directly on the host by
   // default, with ordinary file and command access. This includes Repository
   // work-session commands and command Checks; no Linux namespace support or
   // Docker security options are required. There is no OS sandbox: commands run

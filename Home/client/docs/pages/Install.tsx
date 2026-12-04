@@ -105,8 +105,9 @@ export function Install() {
         Everything user-generated lives under <Code>/app/data</Code> inside the container. The named
         volume above keeps it across container restarts and upgrades.
       </P>
-      <Callout kind="info" title="OpenCode is included; host coding works by default.">
-        AI work uses the bundled OpenCode runtime. Commands run directly inside the App container
+      <Callout kind="info" title="Host coding works by default.">
+        API-key and custom models run in Genosyn&apos;s own harness, inside the App&apos;s server
+        process. Commands run directly inside the App container
         with the App process user&apos;s filesystem and network authority; there is no OS sandbox,
         and the container keeps Docker&apos;s standard security profile with no extra options. To
         stop command execution, set the execution mode to <Code>disabled</Code> in{" "}

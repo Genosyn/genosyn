@@ -27,8 +27,8 @@ import {
 } from "./durableChatTurns.js";
 
 /**
- * A conversation's thinking level through a durable chat turn, end to end: a
- * real OpenCode runtime driving a scripted self-hosted AI Model with thinking
+ * A conversation's thinking level through a durable chat turn, end to end:
+ * Genosyn's real harness driving a scripted self-hosted AI Model with thinking
  * levels turned on. The level is resolved when the turn is accepted, reaches
  * the model as `reasoning_effort`, and the reply records what it ran at —
  * including when the model refused it, and when the model's settings moved it

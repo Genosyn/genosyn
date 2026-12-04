@@ -19,8 +19,8 @@ import {
 import { listKeyHealth, resetKeyHealthMemory, settleKeySessionWrites } from "../modelKeyHealth.js";
 import { resetKeyPoolMemory } from "../modelKeyPool.js";
 import { ApiKeyRing, REFUSED_KEY_REST_MS, type ApiKeyFailover } from "./apiKeyRing.js";
-import { buildOpenCodeConfig, resolveOpenCodeModel, type OpenCodeModel } from "./opencodeConfig.js";
-import { sendOnKeyRing, serveOpenCodeModel } from "./opencodeProxy.js";
+import { resolveTurnModel, type TurnModel } from "./modelConfig.js";
+import { sendOnKeyRing, serveModelProxy } from "./modelProxy.js";
 
 /**
  * An AI Model's API keys through the real per-turn model proxy: a local server
@@ -122,7 +122,7 @@ async function proxyFor(
     now: options.now,
     session: options.session,
   });
-  const model: OpenCodeModel = {
+  const model: TurnModel = {
     id: options.provider === "openai" ? "gpt-5.4" : MODEL_ID,
     provider: options.provider ?? "anthropic",
     apiKey: keys[0].apiKey,
@@ -130,7 +130,7 @@ async function proxyFor(
     contextWindow: null,
     keys: ring,
   };
-  const proxy = await serveOpenCodeModel(model, undefined, {
+  const proxy = await serveModelProxy(model, undefined, {
     onKeyFailover: (change) => failovers.push(change),
   });
   const send = (body: Record<string, unknown> = {}) =>
@@ -563,23 +563,12 @@ describe("a refused key and a failing service are told apart", () => {
 });
 
 describe("the keys stay inside Genosyn", () => {
-  test("the model OpenCode receives carries no key, only a disposable token", async () => {
+  test("the model the harness receives carries no key, only a disposable token", async () => {
     const upstream = await provider(() => ok);
     const { proxy } = await proxyFor(upstream);
     try {
       assert.equal("keys" in proxy.model, false);
-      const config = JSON.stringify(
-        buildOpenCodeConfig({
-          model: proxy.model,
-          maxSteps: 1,
-          nativeCoding: true,
-          mcp: { url: "http://localhost/mcp", token: "temporary" },
-        }),
-      );
-      for (const { apiKey } of KEYS) {
-        assert.ok(!config.includes(apiKey));
-        assert.ok(!JSON.stringify(proxy.model).includes(apiKey));
-      }
+      for (const { apiKey } of KEYS) assert.ok(!JSON.stringify(proxy.model).includes(apiKey));
       assert.ok(!KEYS.some((key) => key.apiKey === proxy.model.apiKey));
     } finally {
       await proxy.close();
@@ -628,7 +617,7 @@ describe("a saved AI Model's keys through the proxy", () => {
     });
     const opened: string[] = [];
     for (let turn = 0; turn < 6; turn++) {
-      const resolved = await resolveOpenCodeModel(model);
+      const resolved = await resolveTurnModel(model);
       assert.equal(resolved.keys?.size, 3, "the proxy holds the whole pool, for failover");
       assert.equal(resolved.keys?.isSession, true);
       assert.equal(resolved.apiKey, resolved.keys?.attemptOrder()[0].apiKey);
@@ -655,13 +644,13 @@ describe("a saved AI Model's keys through the proxy", () => {
       isActive: true,
     });
     for (let test = 0; test < 3; test++) {
-      const resolved = await resolveOpenCodeModel(model, { keySession: false });
+      const resolved = await resolveTurnModel(model, { keySession: false });
       assert.equal(resolved.keys?.isSession, false);
       assert.equal(resolved.apiKey, plaintexts[0]);
     }
     // None of the tests took a turn, so the first session opens where the pool starts.
-    assert.equal((await resolveOpenCodeModel(model)).apiKey, plaintexts[0]);
-    assert.equal((await resolveOpenCodeModel(model)).apiKey, plaintexts[1]);
+    assert.equal((await resolveTurnModel(model)).apiKey, plaintexts[0]);
+    assert.equal((await resolveTurnModel(model)).apiKey, plaintexts[1]);
   });
 
   test("a model with no key, or none that decrypts, is refused plainly", async () => {
@@ -672,11 +661,11 @@ describe("a saved AI Model's keys through the proxy", () => {
       authMode: "apikey" as const,
     };
     await assert.rejects(
-      resolveOpenCodeModel(Object.assign(new AIModel(), base, { configJson: "{}" })),
+      resolveTurnModel(Object.assign(new AIModel(), base, { configJson: "{}" })),
       /No API key is set/,
     );
     await assert.rejects(
-      resolveOpenCodeModel(
+      resolveTurnModel(
         Object.assign(new AIModel(), base, {
           configJson: JSON.stringify({ apiKeyEncrypted: "v2.not.a.real.cipher" }),
         }),
@@ -759,9 +748,9 @@ describe("sessions through the real proxy, end to end", () => {
 
   /** One turn's session: the model resolved as a turn resolves it, behind its own proxy. */
   async function openSession(upstream: Upstream, model: AIModel) {
-    const resolved = await resolveOpenCodeModel(model);
+    const resolved = await resolveTurnModel(model);
     const failovers: ApiKeyFailover[] = [];
-    const proxy = await serveOpenCodeModel(
+    const proxy = await serveModelProxy(
       { ...resolved, baseURL: upstream.baseURL },
       undefined,
       { onKeyFailover: (change) => failovers.push(change) },

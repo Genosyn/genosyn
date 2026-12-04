@@ -131,8 +131,6 @@ export async function gatherEmployeeTools(params: {
   conversationId?: string;
   runId?: string;
   signal?: AbortSignal;
-  /** OpenCode supplies the native host coding tools instead of legacy wrappers. */
-  nativeCoding?: boolean;
   /** Expose tool sources that do not have a Member-level ACL. */
   allowPrivilegedToolSources?: boolean;
   /** Work that spans turns without a conversation, to come back to the same page. */
@@ -206,8 +204,7 @@ export async function gatherEmployeeTools(params: {
       }
     : genosynAll;
 
-  const codingEnabled =
-    allowPrivileged && !params.nativeCoding && codingRuntimeAvailability().available;
+  const codingEnabled = allowPrivileged && codingRuntimeAvailability().available;
   const coding = codingEnabled ? filterCodingToolsForExecutionMode(codingTools(codingCtx)) : [];
   const guardedCoding = guardPrivilegedTools(coding, params.authorizePrivilegedToolCall);
 
@@ -277,7 +274,7 @@ export async function gatherEmployeeTools(params: {
     tools.find((t) => t.name === name) ??
     meta.find((t) => t.name === name) ??
     genosyn.aliases.find((a) => a.name === name);
-  // A model running under OpenCode sees and repeats the `genosyn_` wire name.
+  // A model may repeat the legacy `genosyn_` wire name (`unprefixedToolName`).
   const resolveAny = (name: string): AgentTool | undefined =>
     resolveExact(name) ?? resolveExact(unprefixedToolName(name));
 
@@ -424,8 +421,8 @@ export function filterCodingToolsForExecutionMode(
   executionMode = config.agent.codingTools.executionMode,
 ): AgentTool[] {
   if (executionMode !== "host") return [];
-  // Codex subscription turns retain these adapters; ordinary host turns use
-  // OpenCode's native coding tools. Host execution is deliberately unsandboxed.
+  // Harness and Codex subscription turns both run these tools. Host execution
+  // is deliberately unsandboxed.
   return tools;
 }
 

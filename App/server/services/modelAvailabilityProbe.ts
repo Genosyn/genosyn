@@ -208,7 +208,7 @@ async function endpointCheck(
 
 /**
  * Whether a custom endpoint answers, for the model proxy's in-turn wait
- * (`opencodeProxy.ts`): only a refused or broken connection or a 5xx is down.
+ * (`agent/modelProxy.ts`): only a refused or broken connection or a 5xx is down.
  */
 export async function endpointAnswers(
   baseURL: string,

@@ -411,7 +411,7 @@ describe("API model setup routes", () => {
 
   test("connect tests a real tool reply and returns a connected model without exposing credentials", async (t) => {
     t.mock.method(agentRuntime, "run", async (params: Parameters<typeof agentRuntime.run>[0]) => {
-      assert.equal(params.nativeCoding, false);
+      assert.equal(params.registry.resolve("bash"), undefined, "no coding tools");
       await params.registry.resolve("connection_test")!.run({ ok: true });
       return { finalText: "OK", steps: 2, stopReason: "end_turn" };
     });

@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import express from "express";
 import { config } from "../../config.js";
 import { AppDataSource } from "../db/datasource.js";
@@ -14,7 +12,7 @@ import { JournalEntry } from "../db/entities/JournalEntry.js";
 import { User } from "../db/entities/User.js";
 import { errorHandler } from "../middleware/error.js";
 import { STATIC_TOOLS } from "../mcp/toolManifest.js";
-import { serveOpenCodeTools } from "../services/agent/opencodeMcp.js";
+import { turnTools } from "../services/agent/harness/turn.js";
 import { loadGenosynTools } from "../services/agent/tools/genosyn.js";
 import { RESIDENT_GENOSYN_TOOLS } from "../services/agent/tools/index.js";
 import { residentOnlyRegistry } from "../services/agent/tools/toolRegistry.js";
@@ -97,25 +95,11 @@ test("the resident Journal schema advertises the endpoint's existing title and b
   assert.deepEqual((await journalTool()).inputSchema, expectedSchema);
 });
 
-test("OpenCode receives the Journal bounds unchanged through MCP tools/list", async () => {
-  const endpoint = await serveOpenCodeTools({
-    registry: residentOnlyRegistry([await journalTool()]),
-  });
-  const client = new Client({ name: "journal-schema-regression", version: "1" });
-  try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(endpoint.url), {
-        requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } },
-      }),
-    );
-    const { tools } = await client.listTools();
-    assert.equal(tools.length, 1);
-    assert.equal(tools[0].name, "add_journal_entry");
-    assert.deepEqual(tools[0].inputSchema, expectedSchema);
-  } finally {
-    await client.close();
-    await endpoint.close();
-  }
+test("the harness offers the AI Model the Journal bounds unchanged", async () => {
+  const { tools } = turnTools(residentOnlyRegistry([await journalTool()]));
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0].name, "add_journal_entry");
+  assert.deepEqual(tools[0].parameters, expectedSchema);
 });
 
 test("the advertised maximum title and body persist without truncation", async () => {

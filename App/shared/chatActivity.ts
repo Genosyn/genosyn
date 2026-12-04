@@ -485,7 +485,9 @@ const v = (active: string, done: string): Verb => ({ active, done });
 
 /** Tools a person meets often, worded by hand. Everything else is derived. */
 const SPECIAL: Record<string, Special> = {
-  // OpenCode's native coding tools
+  // Coding tools. bash, glob and grep are Genosyn's own (`tools/coding*.ts`);
+  // the rest of this group were OpenCode's, which no turn runs any more, kept
+  // so steps recorded with them still read as they did.
   bash: {
     family: "command",
     verb: v("Running", "Ran"),
@@ -566,7 +568,7 @@ const SPECIAL: Record<string, Special> = {
     keys: ["description"],
     kind: "plain",
   },
-  // Genosyn's coding wrappers (subscription models)
+  // Genosyn's own file tools (`tools/codingFiles.ts`), on every runtime
   read_file: {
     family: "file",
     verb: v("Reading", "Read"),
@@ -927,7 +929,7 @@ export function describeChatToolCall(
   const workerMatch = WORKER_PREFIX.exec(rawName);
   const worker = workerMatch ? workerMatch[1].trim() || null : null;
   let name = workerMatch ? rawName.slice(workerMatch[0].length) : rawName;
-  // OpenCode's wire name for a Genosyn tool, in case one reaches us prefixed.
+  // The legacy `genosyn_` wire name for a Genosyn tool, should one reach us.
   if (name.startsWith("genosyn_")) name = name.slice("genosyn_".length);
   const args = input && typeof input === "object" ? input : {};
 

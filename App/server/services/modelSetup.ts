@@ -23,11 +23,11 @@ import {
 import { pruneKeyHealth } from "./modelKeyHealth.js";
 
 /**
- * Exercise the same OpenCode runtime as employee Runs using one harmless tool.
+ * Exercise the same harness as employee Runs using one harmless tool.
  * A test is not work: it takes no turn in the AI Model's key pool and counts
  * no session on a key, so it starts on the first key that isn't resting.
  */
-export async function verifyOpenCodeModel(model: AIModel): Promise<void> {
+export async function verifyHarnessModel(model: AIModel): Promise<void> {
   let verified = false;
   try {
     await agentRuntime.run({
@@ -57,7 +57,6 @@ export async function verifyOpenCodeModel(model: AIModel): Promise<void> {
           },
         },
       ]),
-      nativeCoding: false,
       signal: AbortSignal.timeout(120_000),
       maxSteps: 2,
     });
@@ -126,7 +125,7 @@ export async function connectApiModel(options: {
     connectedAt: null,
   });
   model.configJson = writeApiKeys("{}", [newStoredApiKey(options.apiKey, options.companyId)]);
-  await verifyOpenCodeModel(model);
+  await verifyHarnessModel(model);
   model.connectedAt = new Date();
   // Nothing is saved or attached before a real model reply succeeds.
   return saveNewModel(model, options.attachTo ?? []);
@@ -144,7 +143,7 @@ export async function replaceApiKey(
 ): Promise<AIModel> {
   const { configJson, key } = configWithApiKey(model.configJson, apiKey, companyId);
   const candidate = Object.assign(new AIModel(), model, { configJson });
-  await verifyOpenCodeModel(withOnlyKey(candidate, key));
+  await verifyHarnessModel(withOnlyKey(candidate, key));
   candidate.connectedAt = new Date();
   const saved = await saveVerifiedModel(model, candidate);
   await pruneKeyHealth(saved);
@@ -193,7 +192,7 @@ export async function verifyModelEdit(model: AIModel, modelId: string): Promise<
     );
   }
   if (!isModelConnected(model) || model.authMode === "subscription") return;
-  await verifyOpenCodeModel(Object.assign(new AIModel(), model, { model: modelId }));
+  await verifyHarnessModel(Object.assign(new AIModel(), model, { model: modelId }));
 }
 
 export async function saveVerifiedModel(
@@ -263,7 +262,7 @@ export async function editApiModel(
     tested = withOnlyKey(candidate, edited.key);
   }
   if (isModelConnected(candidate)) {
-    await verifyOpenCodeModel(tested);
+    await verifyHarnessModel(tested);
     candidate.connectedAt = new Date();
   }
   const saved = await saveVerifiedModel(previous, candidate, {

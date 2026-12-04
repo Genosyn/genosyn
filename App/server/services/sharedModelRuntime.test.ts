@@ -8,7 +8,7 @@ import { AIModel } from "../db/entities/AIModel.js";
 import { encryptSecret } from "../lib/secret.js";
 import { closeTestDb, initTestDb, insert, resetTestDb, testCompanyId } from "../test/dbHarness.js";
 import { attachExistingModel } from "../test/modelFixtures.js";
-import { resolveOpenCodeModel } from "./agent/opencodeConfig.js";
+import { resolveTurnModel } from "./agent/modelConfig.js";
 import { supportsParallelDelegation } from "./agent/tools/parallelDelegation.js";
 import { subscriptionModelBusy, withSubscriptionModelLock } from "./codexSubscription.js";
 import { newStoredApiKey, readApiKeys, writeApiKeys } from "./modelApiKeys.js";
@@ -179,7 +179,7 @@ describe("a shared API-key model", () => {
     await sharedBy(model, ada, grace, linus);
     const opened: string[] = [];
     for (const member of [ada, grace, linus, ada]) {
-      const resolved = await resolveOpenCodeModel((await getActiveModel(member.id))!);
+      const resolved = await resolveTurnModel((await getActiveModel(member.id))!);
       opened.push(resolved.apiKey);
     }
     assert.deepEqual(opened, [

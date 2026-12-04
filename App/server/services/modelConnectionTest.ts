@@ -1,7 +1,7 @@
 import type { AIModel } from "../db/entities/AIModel.js";
 import { subscriptionModelBusy } from "./codexSubscription.js";
 import { ModelSetupError } from "./modelCatalog.js";
-import { verifyOpenCodeModel } from "./modelSetup.js";
+import { verifyHarnessModel } from "./modelSetup.js";
 import { isModelConnected } from "./providers.js";
 import { testSubscriptionModel } from "./subscriptionModelSetup.js";
 
@@ -43,7 +43,7 @@ export async function testModelConnection(
     }
     await testSubscriptionModel(model);
   } else {
-    await verifyOpenCodeModel(model);
+    await verifyHarnessModel(model);
   }
   return { elapsedMs: Math.max(0, Math.round(clock() - started)) };
 }

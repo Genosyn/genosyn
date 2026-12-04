@@ -7,8 +7,8 @@ import { closeTestDb, initTestDb } from "../../test/dbHarness.js";
 import { resetKeyHealthMemory } from "../modelKeyHealth.js";
 import { resetKeyPoolMemory } from "../modelKeyPool.js";
 import { ApiKeyRing } from "./apiKeyRing.js";
-import type { OpenCodeModel } from "./opencodeConfig.js";
-import { serveOpenCodeModel, type UpstreamOutcome } from "./opencodeProxy.js";
+import type { TurnModel } from "./modelConfig.js";
+import { serveModelProxy, type UpstreamOutcome } from "./modelProxy.js";
 
 /**
  * The per-turn model proxy telling the AI Model's availability what each
@@ -59,7 +59,7 @@ async function upstream(answer: Answer): Promise<{ base: string; close(): Promis
   };
 }
 
-function claude(base: string, keys = KEYS.slice(0, 1)): OpenCodeModel {
+function claude(base: string, keys = KEYS.slice(0, 1)): TurnModel {
   const ring = new ApiKeyRing("availability-model", keys);
   return {
     id: "claude-sonnet-4-6",
@@ -71,11 +71,11 @@ function claude(base: string, keys = KEYS.slice(0, 1)): OpenCodeModel {
   };
 }
 
-function local(base: string): OpenCodeModel {
+function local(base: string): TurnModel {
   return { id: "qwen", provider: "custom", apiKey: "EMPTY", baseURL: base, contextWindow: null };
 }
 
-async function send(proxy: { model: OpenCodeModel }): Promise<{ status: number; text: string }> {
+async function send(proxy: { model: TurnModel }): Promise<{ status: number; text: string }> {
   const path = proxy.model.provider === "anthropic" ? "/messages" : "/chat/completions";
   const response = await fetch(`${proxy.model.baseURL}${path}`, {
     method: "POST",
@@ -91,11 +91,11 @@ async function send(proxy: { model: OpenCodeModel }): Promise<{ status: number; 
 }
 
 async function through(
-  model: OpenCodeModel,
-  options: Parameters<typeof serveOpenCodeModel>[2] = {},
+  model: TurnModel,
+  options: Parameters<typeof serveModelProxy>[2] = {},
 ) {
   const outcomes: UpstreamOutcome[] = [];
-  const proxy = await serveOpenCodeModel(model, undefined, {
+  const proxy = await serveModelProxy(model, undefined, {
     ...options,
     onUpstream: (outcome) => outcomes.push(outcome),
   });
@@ -115,7 +115,7 @@ const kinds = (outcomes: UpstreamOutcome[]) =>
   );
 
 describe("what each answer reports", () => {
-  test("an overloaded hosted service is unavailable, and OpenCode still gets its answer", async () => {
+  test("an overloaded hosted service is unavailable, and the harness still gets its answer", async () => {
     const up = await upstream((res) =>
       res
         .writeHead(529, { "Content-Type": "application/json" })
@@ -123,7 +123,7 @@ describe("what each answer reports", () => {
     );
     try {
       const { answer, outcomes, last } = await through(claude(up.base));
-      assert.equal(answer.status, 529, "OpenCode retries a 529 itself, as before");
+      assert.equal(answer.status, 529, "the harness retries a 529 itself, as before");
       assert.deepEqual(kinds(outcomes), ["unavailable:overloaded"]);
       assert.equal(last?.cause, "overloaded");
     } finally {
@@ -169,7 +169,7 @@ describe("what each answer reports", () => {
     try {
       const overloaded = await through(claude(overloadedStream.base));
       assert.equal(overloaded.answer.status, 200);
-      assert.match(overloaded.answer.text, /overloaded_error/, "the bytes reach OpenCode unchanged");
+      assert.match(overloaded.answer.text, /overloaded_error/, "the bytes reach the harness unchanged");
       assert.deepEqual(kinds(overloaded.outcomes), ["unavailable:overloaded"]);
       const clean = await through(claude(cleanStream.base));
       assert.deepEqual(kinds(clean.outcomes), ["answered"]);
@@ -199,14 +199,14 @@ describe("what each answer reports", () => {
       const keysRefused = await through(claude(refused.base, KEYS));
       assert.equal(keysRefused.answer.status, 401);
       assert.deepEqual(kinds(keysRefused.outcomes), ["rejected"], "credentials, not an outage");
-      assert.doesNotMatch(keysRefused.answer.text, /availability-key/, "no key reaches OpenCode");
+      assert.doesNotMatch(keysRefused.answer.text, /availability-key/, "no key reaches the harness");
     } finally {
       await limited.close();
       await refused.close();
     }
   });
 
-  test("nothing listening is unreachable on its face, and OpenCode gets a 502", async () => {
+  test("nothing listening is unreachable on its face, and the harness gets a 502", async () => {
     const probe = createServer();
     await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
     const port = (probe.address() as AddressInfo).port;

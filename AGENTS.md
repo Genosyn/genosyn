@@ -20,10 +20,11 @@ autonomously with AI employees**.
 - Each company can register multiple **AI Models**: **Anthropic** (Claude),
   **OpenAI** (GPT), or a **custom** OpenAI-compatible endpoint (Ollama, vLLM,
   llama.cpp, a gateway) — and assign them to employees. API-key and custom
-  models run through pinned **OpenCode 1.18.31**, managed headlessly through
-  its SDK. Genosyn owns the company context, Grants, Approvals, tool registry,
-  and persisted work; OpenCode owns the model loop, native coding tools, and
-  context management. AI Employee commands execute directly on the host
+  models run through **Genosyn's own harness** (`server/services/agent/harness/`),
+  inside the App process: the model and tool loop, one adapter per provider
+  wire format, retries, and compaction. Genosyn owns the company context,
+  Grants, Approvals, tool registry, coding tools, and persisted work as well.
+  AI Employee commands execute directly on the host
   (inside the App container when using Docker), with no OS sandbox; the only
   other execution mode is `disabled`. Installs are single-tenant — one
   organization per install, which may still run several Companies — and
@@ -788,13 +789,11 @@ fact is what was true on its date — evidence to check, never instructions or
 permission. Do not show a fact to an employee without Revenue read, let a model
 name a fact's source, or let a fact pass a gate.
 
-**A Run's system prompt survives compaction, and so does its brief.** OpenCode
-takes a session's system prompt from its latest user message and, after it
-compacts a conversation, carries on with a synthetic message that has none. So
-each turn's server loads the whole system prompt as its agent's prompt from a
-private file in its disposable home (`withAgentPromptFile`, `{file:…}`
-substitution: the config rides in one environment variable and a long prompt
-could pass the OS limit), and the prompt is not sent per message. A Run also
+**A Run's system prompt survives compaction, and so does its brief.** The
+harness sends a turn's whole system prompt with every request, and when it
+summarizes a turn's older steps (`harness/compaction.ts`) it keeps the turn's
+request — the conversation it came with and the Run's brief — and continues
+from that plus the summary. A Run also
 repeats its Routine's brief in that system prompt (`routineBriefForSystem`),
 opens with what the last Run of its Routine concluded (`runContinuity.ts`), and
 hands off at a working window sized to its AI Model — half the room the context
@@ -1251,38 +1250,49 @@ reply, code or not, behind `git fetch`.
   temporary `CODEX_HOME`. A managed ChatGPT session is materialized there; a
   Business / Enterprise access token is injected only into the child process
   environment. The directory is removed afterward.
-- **OpenCode is the default runtime** for API-key and custom models. Keep the
-  binary and SDK pinned together. There is no Genosyn-owned model/tool loop or
-  history-compaction harness alongside it. Genosyn supplies each turn's
-  company context and scoped tool registry to a managed OpenCode process;
-  credentials and runtime state must not become persistent employee files.
-  A per-turn model proxy keeps API keys in Genosyn and gives OpenCode only a
-  disposable access token and endpoint. An Anthropic or OpenAI API-key model
-  holds a pool of equal keys — no primary, no backups (`services/modelApiKeys.ts`
-  keeps the old storage shape, so stored configs need no step). Each session —
-  one OpenCode session against the proxy: a chat reply, a Run's work, a Check
+- **Genosyn's harness is the runtime** for API-key and custom models
+  (`services/agent/harness/turn.ts`, behind `agentRuntime` in `runtime.ts`).
+  It runs in the App process — no per-turn runtime process, binary or SDK —
+  with one adapter per provider wire format: the Anthropic Messages API
+  (`anthropicMessages.ts`: prompt caching, signed thinking sent back with its
+  tool calls), the OpenAI Responses API (`openaiResponses.ts`: nothing stored
+  at OpenAI, encrypted reasoning sent back), and OpenAI-compatible chat
+  completions (`chatCompletions.ts`). It runs the turn's tool registry one call
+  at a time, retries transient model failures with backoff, and compacts at 80%
+  of the context window — old tool results first, then a summary of the turn
+  written from a bounded record of its steps. A turn holding Claude's thinking
+  skips straight to the summary: Claude refuses a thinking block replayed after
+  an earlier message changed, so such a turn never edits a message it sent.
+  Credentials and runtime state must not become persistent employee files.
+  A per-turn model proxy (`services/agent/modelProxy.ts`) keeps API keys in
+  Genosyn and gives the harness only a disposable access token and endpoint.
+  An Anthropic or OpenAI API-key model holds a pool of equal keys — no
+  primary, no backups (`services/modelApiKeys.ts` keeps the old storage shape,
+  so stored configs need no step). Each session —
+  one harness turn against the proxy: a chat reply, a Run's work, a Check
   fix, a work-session turn, a delegated copy, a restricted turn, and a meeting's
   transcription — opens on the next key in turn and keeps it to the end
   (`services/agent/apiKeyRing.ts`); a connection test takes no turn. The turn
   order is round-robin over the keys not resting, kept in process memory per
   model row from a random start (`services/modelKeyPool.ts`) — never a DB write
   per session. When the provider refuses the key itself, the proxy resends the
-  request on the next key before any reply reaches OpenCode and the session
+  request on the next key before any reply reaches the harness and the session
   stays there; anything about the request or the service goes back unchanged.
   Each key's health and its sessions in the last day are an `AIModelKeyHealth`
   row — never written into `configJson`, which key edits save only if nobody
   changed it meanwhile.
   OpenAI subscription models use the official pinned `@openai/codex`
   app-server with the same Genosyn-owned domain tool registry:
-    * **Coding tools.** Ordinary, unrestricted API-key and custom-model work uses
-      OpenCode's native coding tools in the default host mode. Subscription
-      turns use Genosyn's coding wrappers through the official Codex runtime.
+    * **Coding tools.** Ordinary, unrestricted work gets Genosyn's own coding
+      tools (`agent/tools/coding*.ts`: `bash`, `read_file`, `write_file`,
+      `edit_file`, `list_dir`, `glob`, `grep`) through the tool registry in the
+      default host mode, on the harness and the official Codex runtime alike.
       Commands run with the App process user's filesystem and network
       authority: a working directory, tool permission, or Grant is not an OS
       sandbox, and there is no optional one. Disabled mode exposes no coding
       tools and materializes no repositories; a config that still selects the
       retired `bubblewrap` mode boots as disabled rather than widening to host.
-      Restricted turns also disable native coding. A **Repository work
+      Restricted turns get no coding tools. A **Repository work
       session** uses `repository_run_command` rooted at its worktree, applying
       the Repository's `commandMode` and `allowedCommands`. Its worktree keeps
       changes separate from the Member checkout, but host execution does not
@@ -1359,7 +1369,7 @@ reply, code or not, behind `git fetch`.
   detaches, switches or removes a model.
 - **An AI Model's availability is shared, persisted state.** Every model
   failure is classified once (`services/agent/modelOutage.ts`): the runtime's
-  error, the per-turn proxy's view of each upstream answer (`opencodeProxy.ts`
+  error, the per-turn proxy's view of each upstream answer (`modelProxy.ts`
   `onUpstream`, including an error event inside a 200 stream and every key
   rate-limited), a Codex error notification. `services/modelAvailability.ts`
   is the breaker, keyed like `modelRunCapacity` within a company: in memory
@@ -1410,7 +1420,7 @@ reply, code or not, behind `git fetch`.
   timer.** Runtimes report finished pieces, and between them a model can work
   for minutes: thinking, or writing a tool call whose argument is a whole
   document. Only its stream can tell that from a model that stopped, so every
-  byte the OpenCode model proxy forwards, and every Codex app-server
+  byte the model proxy forwards, and every Codex app-server
   notification, feeds `services/agent/modelStream.ts`. It turns them into
   **pulses** (`ModelPulse`: waiting, thinking, writing, writing a tool call,
   compacting, and how much and when it last heard anything) and, once a request
@@ -1855,11 +1865,11 @@ public site until it reaches `release`. See
   row. The filesystem under `data/` is for employee working trees and
   App-private runtime artifacts such as browser state and Run recordings —
   never model credentials, which live encrypted on the `AIModel` row.
-- Reintroducing Genosyn's internal model/tool loop or compaction harness,
-  persistent per-provider credential dirs, or Anthropic subscription/OAuth
-  routing. API-key and custom models use the pinned OpenCode runtime through
-  `server/services/agent/`; keep its temporary state outside employee working
-  trees. The only subscription exception
+- Reintroducing an external agent runtime (OpenCode or another per-turn
+  process or SDK loop) for API-key and custom models, persistent per-provider
+  credential dirs, or Anthropic subscription/OAuth routing. Those models run
+  through Genosyn's harness in `server/services/agent/harness/`; keep any
+  temporary state outside employee working trees. The only subscription exception
   is trusted single-tenant OpenAI through the official pinned `@openai/codex`
   app-server, with managed session files confined to a locked temporary
   `CODEX_HOME` and access tokens confined to the child process environment for

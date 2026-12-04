@@ -103,7 +103,7 @@ function clock(start: number, end: number): () => number {
   return () => readings.shift() ?? end;
 }
 
-/** The OpenCode runtime, answering the connection test the way a working model does. */
+/** The harness, answering the connection test the way a working model does. */
 function answers(
   t: TestContext,
   behaviour: (params: Parameters<typeof agentRuntime.run>[0]) => Promise<void> | void = () =>
@@ -137,7 +137,7 @@ describe("testing an API-key AI Model", () => {
       calls[0].registry.resident.map((tool) => tool.name),
       ["connection_test"],
     );
-    assert.equal(calls[0].nativeCoding, false);
+    assert.equal(calls[0].registry.resolve("bash"), undefined, "no coding tools");
   });
 
   test("nothing about the model is written: credentials, model, connection time, context window", async (t) => {

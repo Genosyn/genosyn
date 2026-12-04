@@ -20,6 +20,7 @@ import {
 } from "../../test/dbHarness.js";
 import { issueMcpToken, revokeMcpToken } from "../mcpTokens.js";
 import {
+  NATIVE_CODING_CAPABILITY,
   prepareRetryCapabilities,
   recordRegistryCapabilities,
   RetryPreflightError,
@@ -46,7 +47,6 @@ async function preflight(names: string[]) {
   return prepareRetryCapabilities({
     token,
     employeeId: employee.id,
-    nativeCoding: false,
     requiredTools: names,
     registry: residentOnlyRegistry(
       names.map((name) => ({
@@ -58,6 +58,30 @@ async function preflight(names: string[]) {
     ),
   });
 }
+
+test("work recorded with OpenCode's native coding retries on Genosyn's own coding tools", async () => {
+  const tool = (name: string) => ({
+    name,
+    description: name,
+    inputSchema: { type: "object", properties: {} },
+    run: async () => ({ content: "unused" }),
+  });
+  await prepareRetryCapabilities({
+    token,
+    employeeId: employee.id,
+    requiredTools: [NATIVE_CODING_CAPABILITY],
+    registry: residentOnlyRegistry([tool("bash"), tool("read_file")]),
+  });
+  await assert.rejects(
+    prepareRetryCapabilities({
+      token,
+      employeeId: employee.id,
+      requiredTools: [NATIVE_CODING_CAPABILITY],
+      registry: residentOnlyRegistry([tool("read_file")]),
+    }),
+    /Required tools are unavailable: \$native_coding/,
+  );
+});
 
 test("preflight requires send access for email and draft access for human-reviewed email", async () => {
   const grant = await insert(EmployeeMailAccountGrant, {
@@ -236,7 +260,6 @@ test("a retry validates the durable capability record before any tool can execut
     token,
     employeeId: employee.id,
     registry,
-    nativeCoding: false,
   });
   recordRegistryCapabilities(registry, recorder);
   await registry.resolve("read_evidence")!.run({});
@@ -263,8 +286,7 @@ test("a retry validates the durable capability record before any tool can execut
       token,
       employeeId: employee.id,
       registry: residentOnlyRegistry([]),
-      nativeCoding: false,
-    }),
+      }),
     (error: unknown) => {
       assert.ok(error instanceof RetryPreflightError);
       assert.deepEqual(error.missingTools, ["read_evidence"]);
@@ -273,7 +295,7 @@ test("a retry validates the durable capability record before any tool can execut
     },
   );
   assert.equal(effects, 1);
-  await prepareRetryCapabilities({ token, employeeId: employee.id, registry, nativeCoding: false });
+  await prepareRetryCapabilities({ token, employeeId: employee.id, registry });
 });
 
 test("a retry rejects reduced Grants even when its prior tool remains registered", async () => {

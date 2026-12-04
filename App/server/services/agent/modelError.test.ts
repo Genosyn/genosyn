@@ -3,7 +3,6 @@ import { describe, test } from "node:test";
 
 import type { AIModel, Provider } from "../../db/entities/AIModel.js";
 import { formatModelError } from "./modelError.js";
-import { OpenCodeRuntimeLostError } from "./runtimeLoss.js";
 
 function model(provider: Provider, overrides: Partial<AIModel> = {}): AIModel {
   return {
@@ -16,34 +15,6 @@ function model(provider: Provider, overrides: Partial<AIModel> = {}): AIModel {
 }
 
 describe("formatModelError classification", () => {
-  test("identifies local OpenCode failures separately from provider rejections", () => {
-    for (const message of [
-      "OpenCode did not start within 90 seconds.",
-      "Could not launch the installed OpenCode runtime (ENOENT).",
-      "OpenCode's activity stream ended before the turn finished.",
-    ]) {
-      const out = formatModelError(model("openai"), new Error(message));
-      assert.match(out, /^The OpenCode runtime could not complete this work\./);
-      assert.match(out, /Ask the Genosyn operator/);
-      assert.doesNotMatch(out, /AI Model rejected|Replace the saved API key|Open Settings/);
-    }
-  });
-  test("says the server ran out of memory when the system killed OpenCode for it", () => {
-    const oom = formatModelError(model("custom"), new OpenCodeRuntimeLostError("SIGKILL", true));
-    assert.match(oom, /^The server ran out of memory while running this work\./);
-    assert.match(oom, /Details: OpenCode stopped because the server ran out of memory \(SIGKILL\)\./);
-    assert.match(oom, /Give the Genosyn host or container more memory, or add swap\./);
-    assert.match(oom, /Concurrent Routine Runs, under Advanced in Settings → Model/);
-    assert.match(oom, /Ask the Genosyn operator to free or add memory, then retry\.$/);
-
-    // A kill nobody can explain stays a runtime failure, memory among the checks.
-    const unexplained = formatModelError(
-      model("custom"),
-      new OpenCodeRuntimeLostError("SIGKILL", false),
-    );
-    assert.match(unexplained, /^The OpenCode runtime could not complete this work\./);
-    assert.match(unexplained, /Check available memory/);
-  });
   test("explains authentication failures without duplicating embedded metadata", () => {
     const out = formatModelError(model("openai"), {
       status: 401,
@@ -113,7 +84,7 @@ describe("formatModelError classification", () => {
   test("recognizes timeouts by status, name, and message", () => {
     const gateway = formatModelError(model("openai"), { statusCode: 504, message: "gateway" });
     assert.match(gateway, /did not respond in time/);
-    assert.match(gateway, /OpenCode manages model retries/);
+    assert.match(gateway, /Genosyn retries the AI Model/);
     assert.match(gateway, /within the Run or chat deadline/);
     assert.match(
       formatModelError(model("openai"), { name: "AbortError", message: "cancelled" }),
@@ -136,7 +107,7 @@ describe("formatModelError classification", () => {
       }),
     );
     assert.match(nested, /did not respond in time/);
-    assert.match(nested, /OpenCode manages model retries/);
+    assert.match(nested, /Genosyn retries the AI Model/);
     const permanent = formatModelError(model("custom"), {
       status: 400,
       message: "Invalid timeout parameter",

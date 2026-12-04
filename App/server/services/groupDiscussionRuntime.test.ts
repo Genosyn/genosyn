@@ -44,7 +44,7 @@ const originalDataDir = config.dataDir;
 type Seen = {
   system: string;
   tools: string[];
-  nativeCoding: boolean | undefined;
+  coding: boolean;
   maxSteps: number | null | undefined;
 };
 
@@ -114,7 +114,7 @@ function captureTurns(t: TestContext, replies: string[]): Seen[] {
     seen.push({
       system: params.system,
       tools: [...params.registry.all.keys()],
-      nativeCoding: params.nativeCoding,
+      coding: Boolean(params.registry.resolve("bash")),
       maxSteps: params.maxSteps,
     });
     return { finalText: replies.shift() ?? "PASS", steps: 1, stopReason: "end_turn" };
@@ -169,7 +169,7 @@ describe("a group discussion turn through the real chat seam", () => {
 
     for (const turn of seen) {
       assertReadOnly(turn.tools);
-      assert.equal(turn.nativeCoding, false, "no coding in a talking turn");
+      assert.equal(turn.coding, false, "no coding in a talking turn");
       assert.equal(turn.maxSteps, 8);
       assert.match(turn.system, /## What this turn can do/);
       assert.match(turn.system, /## Group discussion/);
