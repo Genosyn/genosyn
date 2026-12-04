@@ -4,6 +4,7 @@ import {
   type FilePartInput,
   type TextPartInput,
 } from "@opencode-ai/sdk/v2";
+import { setTimeout as delay } from "node:timers/promises";
 import { Agent } from "undici";
 import type { AIModel } from "../../db/entities/AIModel.js";
 import type { ModelEffort } from "../../../shared/modelEffort.js";
@@ -27,6 +28,7 @@ import { openCodeThinking, type OpenCodeThinking } from "./thinkingParams.js";
 import { openCodeModelLimits, updateOpenCodeGlobalConfig } from "./opencodeModelLimits.js";
 import { OpenCodeToolGate } from "./opencodeToolGate.js";
 import { recoverOpenCodePrompt } from "./opencodeRecovery.js";
+import { OpenCodeRuntimeLostError } from "./runtimeLoss.js";
 import { markModelUnavailable } from "./modelOutage.js";
 import { ModelTurnWatch } from "./modelStream.js";
 import { adoptServedModel } from "../servedModels.js";
@@ -192,6 +194,9 @@ export async function runOpenCodeTurn(params: OpenCodeTurnParams): Promise<OpenC
     return await runOpenCodeSession(server, model.id, { ...params, modelWatch }, gate);
   } catch (error) {
     if (params.signal?.aborted) return { finalText: "", steps: 0, stopReason: "aborted" };
+    // The system ending OpenCode outranks whatever its last request saw.
+    const lost = server ? await lostRuntime(server, error) : null;
+    if (lost) throw lost;
     // The proxy saw what OpenCode only reports as a status: a refused
     // connection, an overload streamed after a 200, every key rate-limited.
     const seen = proxy?.lastUnavailability();
@@ -202,6 +207,55 @@ export async function runOpenCodeTurn(params: OpenCodeTurnParams): Promise<OpenC
     await proxy?.close();
     await bridge?.close();
   }
+}
+
+/** How long a turn that lost its connection to OpenCode waits to hear whether OpenCode died. */
+export const RUNTIME_EXIT_GRACE_MS = 2_000;
+
+/**
+ * The system's kill of OpenCode, when that is what ended the turn. A dying
+ * OpenCode drops the turn's connections a moment before its exit is reported,
+ * so the turn can fail first on its activity stream or a request. Waiting that
+ * moment lets the failure name what ended the work, rather than a socket.
+ */
+export async function lostRuntime(
+  server: Pick<OpenCodeServer, "exited">,
+  error: unknown,
+): Promise<OpenCodeRuntimeLostError | null> {
+  if (error instanceof OpenCodeRuntimeLostError) return error;
+  if (!lostConnection(error)) return null;
+  const grace = new AbortController();
+  try {
+    const exit = await Promise.race([
+      server.exited.then(
+        () => null,
+        (reason: unknown) => reason,
+      ),
+      delay(RUNTIME_EXIT_GRACE_MS, null, { signal: grace.signal }).catch(() => null),
+    ]);
+    return exit instanceof OpenCodeRuntimeLostError ? exit : null;
+  } finally {
+    grace.abort();
+  }
+}
+
+/** Whether a turn's error is a connection to OpenCode giving way, anywhere in its causes. */
+function lostConnection(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; current && typeof current === "object" && depth < 5; depth++) {
+    const record = current as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
+    const words = [record.name, record.message, record.code]
+      .filter((value): value is string => typeof value === "string")
+      .join(" ");
+    if (
+      /opencode's activity (connection|stream)|fetch failed|socket|other side closed|econnreset|econnrefused|epipe|und_err_/i.test(
+        words,
+      )
+    )
+      return true;
+    current = record.cause;
+  }
+  return false;
 }
 
 export async function runOpenCodeSession(

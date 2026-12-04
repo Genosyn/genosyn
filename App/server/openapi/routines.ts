@@ -171,13 +171,15 @@ const Run = z
       .min(0)
       .describe("How many times this Run has been paused. 0 normally."),
     pauseReason: z
-      .enum(["upgrade", "restart", "outage"])
+      .enum(["upgrade", "restart", "outage", "person", "runtime"])
       .nullable()
       .optional()
       .describe(
-        "Why it was last paused: Genosyn restarting (`upgrade`, `restart`) or its AI Model " +
-          "being unavailable (`outage`). Null when it was never paused, or for a pause recorded " +
-          "before the reason was kept, which was a restart.",
+        "Why it was last paused: Genosyn restarting (`upgrade`, `restart`), its AI Model " +
+          "being unavailable (`outage`), waiting on a person (`person`), or the server stopping " +
+          "the program running its work, most often for want of memory (`runtime`). Null when " +
+          "it was never paused, or for a pause recorded before the reason was kept, which was a " +
+          "restart.",
       ),
   })
   .openapi("Run");
@@ -441,9 +443,12 @@ const RoutineActivityQueuedRun = RoutineActivityRun.extend({
     .nullable()
     .describe("When Genosyn last paused this Run; null when it never was."),
   pauseReason: z
-    .enum(["upgrade", "restart", "outage"])
+    .enum(["upgrade", "restart", "outage", "person", "runtime"])
     .nullable()
-    .describe("Why it was last paused: a restart, or its AI Model being unavailable (`outage`)."),
+    .describe(
+      "Why it was last paused: a restart, its AI Model being unavailable (`outage`), waiting " +
+        "on a person (`person`), or the server stopping its runtime (`runtime`).",
+    ),
   priority: RoutinePriority,
   position: z
     .number()

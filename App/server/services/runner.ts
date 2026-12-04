@@ -91,6 +91,7 @@ import {
   MAX_RUN_PAUSES,
   pausedForOutage,
   pausedForPerson,
+  pausedForRuntime,
   registerRunPauser,
   registerRunPersonPauser,
   restartPauseCount,
@@ -100,6 +101,7 @@ import {
   type RunPauseRequest,
 } from "./runPause.js";
 import type { ModelUnavailability } from "./agent/modelOutage.js";
+import type { RuntimeLoss } from "./agent/runtimeLoss.js";
 import type { AIModel } from "../db/entities/AIModel.js";
 import {
   createRunBatchNotice,
@@ -555,7 +557,7 @@ async function prepareRoutineRun(
     log.write(
       [
         "",
-        `[${startedAt.toISOString()}] [resumed] ${pausedForPerson(saved) ? "A person came back to it" : pausedForOutage(saved) ? "The AI Model is answering again" : "Genosyn is back"}; this Run continues where it paused` +
+        `[${startedAt.toISOString()}] [resumed] ${pausedForPerson(saved) ? "A person came back to it" : pausedForOutage(saved) ? "The AI Model is answering again" : pausedForRuntime(saved) ? "A new runtime has started" : "Genosyn is back"}; this Run continues where it paused` +
           (saved.pausedAt ? ` at ${saved.pausedAt.toISOString()}` : "") +
           `, with its deadline at ${new Date(deadlineAtMs).toISOString()}.`,
         modelLine,
@@ -811,6 +813,79 @@ async function prepareRoutineRun(
           pauseRemainingMs: remainingMs,
           pauseReason: "outage",
           outagePauses: (saved.outagePauses ?? 0) + 1,
+          tainted: staysTainted(),
+        },
+      );
+      releaseBrowserRecordingRunFinalizing(saved.id);
+      return (await runRepo.findOneBy({ id: saved.id })) ?? saved;
+    };
+    /**
+     * Put this Run back in the queue as itself after the system ended the
+     * program running its turn — on Linux nearly always the out-of-memory
+     * killer (`services/agent/runtimeLoss.ts`). The work did not fail, and
+     * nothing about the pause is final: it is the pause a restart takes, for
+     * the same reason, and the queue starts the Run again with a new runtime
+     * and the time it had left. A Run cut off again and again shares the
+     * restart bound and ends as an Error that names the cause, with `error`'s
+     * guidance for the operator.
+     */
+    const pauseForRuntimeLoss = async (
+      loss: RuntimeLoss,
+      error: string,
+      runDeadlineMs: number,
+    ): Promise<Run> => {
+      const now = new Date();
+      const remainingMs = Math.max(0, runDeadlineMs - now.getTime());
+      if (restartPauseCount(saved) >= MAX_RUN_PAUSES) {
+        log.line(
+          `\n[error] ${loss.detail} This Run has been cut off ${restartPauseCount(saved) + 1} times, so it stops here rather than resuming again.`,
+        );
+        saved.finishedAt = now;
+        saved.status = "error";
+        saved.errorKind = "runtime";
+        saved.exitCode = null;
+        diagnostics.fail(error, "model");
+        const finalization = await finalizeRunFromRunning(runRepo, saved, log, routine, diagnostics);
+        saved = finalization.run;
+        if (!finalization.persisted) return saved;
+        await settleAfterRun(routine.id, saved.finishedAt);
+        await journalQuietly(emp.id, routine, saved);
+        await updateRoutineFailureCount(saved, routine);
+        return saved;
+      }
+      const minutes = Math.max(1, Math.round(remainingMs / 60_000));
+      log.line(
+        `\n[paused] ${loss.detail} This Run keeps its transcript, progress and Effects, waits in the queue, and continues with a new runtime, with about ${minutes} min of its time limit left.`,
+      );
+      // The browser sessions went with the runtime's turn; close them so their
+      // recordings are complete. The resumed turn opens new ones.
+      await finalizeBrowserRecordingsForRun(saved.id).catch(() => undefined);
+      try {
+        await log.stopCheckpointing();
+      } catch {
+        // The update below carries the whole transcript.
+      }
+      // Only from this process's own claim: a row recovered or finalized
+      // elsewhere in the meantime keeps that verdict.
+      await runRepo.update(
+        {
+          id: saved.id,
+          status: "running",
+          queueActiveEmployeeId: saved.queueActiveEmployeeId ?? IsNull(),
+        },
+        {
+          // ResourceChangeSubscriber routes this update to its Routine stream.
+          routineId: saved.routineId,
+          status: "queued",
+          queueActiveEmployeeId: null,
+          logContent: log.value(),
+          diagnosticsJson: diagnostics.json(),
+          tokensIn: saved.tokensIn,
+          tokensOut: saved.tokensOut,
+          pausedAt: now,
+          pauseCount: (saved.pauseCount ?? 0) + 1,
+          pauseRemainingMs: remainingMs,
+          pauseReason: "runtime",
           tainted: staysTainted(),
         },
       );
@@ -1385,6 +1460,11 @@ async function prepareRoutineRun(
       if (result.status === "error" && result.unavailable && !interrupted) {
         return await pauseForOutage(result.unavailable, deadlineAtMs);
       }
+      // The system ended the program running the turn, nearly always for want
+      // of memory: the work did not fail, so it carries on with a new runtime.
+      if (result.status === "error" && result.runtimeLost && !interrupted) {
+        return await pauseForRuntimeLoss(result.runtimeLost, result.error, deadlineAtMs);
+      }
       // The turn ended on its own with a person still owed an answer: the request
       // went out from another process, or the model stopped before the pause could.
       if (!interrupted) {
@@ -1518,6 +1598,13 @@ async function prepareRoutineRun(
           // A fix round met an outage: the Run waits for its model like any
           // other turn, and its Checks run again when it finishes.
           return await pauseForOutage(checkPhase.unavailable, deadlineAtMs);
+        }
+        if (checkPhase.runtimeLost && !interrupted) {
+          return await pauseForRuntimeLoss(
+            checkPhase.runtimeLost.loss,
+            checkPhase.runtimeLost.error,
+            deadlineAtMs,
+          );
         }
         if (checkPhase.errorKind) {
           saved.status = "error";
@@ -1999,6 +2086,8 @@ async function runCheckPhase(args: {
   incomplete: boolean;
   /** A fix round met its AI Model unavailable; the Run pauses rather than failing. */
   unavailable?: ModelUnavailability;
+  /** The system ended a fix round's runtime; the Run pauses rather than failing. */
+  runtimeLost?: { loss: RuntimeLoss; error: string };
 }> {
   const { log } = args;
   let tokensIn = 0;
@@ -2007,6 +2096,7 @@ async function runCheckPhase(args: {
   let errorKind: RunErrorKind | null = null;
   let incomplete = false;
   let unavailable: ModelUnavailability | undefined;
+  let runtimeLost: { loss: RuntimeLoss; error: string } | undefined;
 
   const base = {
     run: args.run,
@@ -2136,6 +2226,10 @@ async function runCheckPhase(args: {
         unavailable = result.unavailable;
         log.line(`\n[checks] remediation turn stopped: ${result.unavailable.detail}`);
         log.line(workSummaryLogLine(""));
+      } else if (result.status === "error" && result.runtimeLost) {
+        runtimeLost = { loss: result.runtimeLost, error: result.error };
+        log.line(`\n[checks] remediation turn stopped: ${result.runtimeLost.detail}`);
+        log.line(workSummaryLogLine(""));
       } else if (result.status === "error") {
         errorKind = "runtime";
         args.diagnostics.fail(result.error, "model");
@@ -2164,7 +2258,7 @@ async function runCheckPhase(args: {
       clearTimeout(timer);
       unregisterRunInterrupter(args.run.id);
     }
-    if (unavailable) break;
+    if (unavailable || runtimeLost) break;
     phase = await runChecksForRun({ ...base, attempt: remediations });
     log.line(`\n[checks] ${describeCheckPhase(phase)}`);
     const current = await AppDataSource.getRepository(Run).findOneBy({ id: args.run.id });
@@ -2180,6 +2274,7 @@ async function runCheckPhase(args: {
     errorKind,
     incomplete,
     ...(unavailable ? { unavailable } : {}),
+    ...(runtimeLost ? { runtimeLost } : {}),
   };
 }
 

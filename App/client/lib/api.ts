@@ -1373,8 +1373,12 @@ export type Run = {
   /** Why it was last paused: a restart, or its AI Model being unavailable. */
   pauseReason?: RunPauseReason | null;
 };
-/** Why a Run was paused: Genosyn restarting, or its AI Model unavailable (`outage`). */
-export type RunPauseReason = "upgrade" | "restart" | "outage" | "person";
+/**
+ * Why a Run was paused: Genosyn restarting, its AI Model unavailable
+ * (`outage`), waiting on a person, or the server stopping its runtime
+ * (`runtime`), most often for want of memory.
+ */
+export type RunPauseReason = "upgrade" | "restart" | "outage" | "person" | "runtime";
 export type RunFollowUp = Pick<
   Run,
   | "id"

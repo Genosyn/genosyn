@@ -1566,7 +1566,9 @@ function RunsTab({
                           ? "Waiting on a person"
                           : r.pauseReason === "outage"
                             ? "Paused for its AI Model"
-                            : "Paused for a restart"
+                            : r.pauseReason === "runtime"
+                              ? "Paused for a new runtime"
+                              : "Paused for a restart"
                         : "Waiting to start"
                       : formatDuration(r.startedAt, r.finishedAt)}
                   </div>

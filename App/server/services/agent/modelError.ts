@@ -28,14 +28,17 @@ export function formatModelError(model: AIModel, error: unknown): string {
   lines.push("", "What to check:", ...guidance(category, model));
   lines.push(
     "",
-    category === "runtime"
-      ? "Ask the Genosyn operator to restore the runtime, then retry."
-      : "Open Settings → Model for this employee, then retry.",
+    category === "memory"
+      ? "Ask the Genosyn operator to free or add memory, then retry."
+      : category === "runtime"
+        ? "Ask the Genosyn operator to restore the runtime, then retry."
+        : "Open Settings → Model for this employee, then retry.",
   );
   return lines.join("\n");
 }
 
 type ErrorCategory =
+  | "memory"
   | "runtime"
   | "network"
   | "timeout"
@@ -89,6 +92,8 @@ function stringInCauseChain(record: Record<string, unknown> | null, key: string)
 function classifyError(meta: ErrorMetadata, error: unknown): ErrorCategory {
   const haystack = `${meta.name} ${meta.message} ${meta.code ?? ""}`.toLowerCase();
 
+  // `OpenCodeRuntimeLostError`: the out-of-memory killer ended the runtime.
+  if (/opencode stopped because the server ran out of memory/.test(haystack)) return "memory";
   if (
     /opencode (did not start|stopped|could not open|rejected the generated|did not create a session)|installed opencode runtime|opencode's activity stream/.test(
       haystack,
@@ -136,6 +141,8 @@ function classifyError(meta: ErrorMetadata, error: unknown): ErrorCategory {
 
 function heading(category: ErrorCategory): string {
   switch (category) {
+    case "memory":
+      return "The server ran out of memory while running this work.";
     case "runtime":
       return "The OpenCode runtime could not complete this work.";
     case "network":
@@ -159,6 +166,13 @@ function heading(category: ErrorCategory): string {
 
 function guidance(category: ErrorCategory, model: AIModel): string[] {
   const provider = model.provider;
+  if (category === "memory") {
+    return [
+      "• The system ended OpenCode, the program running this work, to free memory.",
+      "• Give the Genosyn host or container more memory, or add swap.",
+      "• Let fewer Routine Runs use this AI Model at once: Concurrent Routine Runs, under Advanced in Settings → Model.",
+    ];
+  }
   if (category === "runtime") {
     return [
       "• Confirm the Genosyn installation includes its pinned OpenCode executable.",

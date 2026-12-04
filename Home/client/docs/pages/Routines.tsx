@@ -181,8 +181,9 @@ export function Routines() {
         while a <DocLink to="/docs/standdowns">Standdown</DocLink> covers it — its row then says{" "}
         <Strong>Stood down</Strong> and takes no place in line — while its AI Model is{" "}
         <DocLink to="/docs/models#unavailable">unavailable</DocLink>, or while Genosyn restarts for
-        an upgrade. A Run paused for a restart, or while its AI Model was unavailable, reads{" "}
-        <Strong>Resuming</Strong>, is first in line, and continues where it stopped. Open a row for
+        an upgrade. A Run paused for a restart, while its AI Model was unavailable, or after the
+        server stopped its runtime, reads <Strong>Resuming</Strong>, is first in line, and
+        continues where it stopped. Open a row for
         its Run log: a Run waiting for its AI Model or for an upgrade says so there. A long queue
         lists its first 100 Runs and says how many wait in all.
       </P>
@@ -744,8 +745,9 @@ Post it to the #morning channel.`}</Pre>
       <P>Waiting Runs start in this order, the same order Running and an employee&apos;s day show:</P>
       <UL>
         <LI>
-          <Strong>Paused Runs</Strong> — paused for a restart, or while their AI Model was
-          unavailable — which were already working and resume first.
+          <Strong>Paused Runs</Strong> — paused for a restart, while their AI Model was
+          unavailable, or after the server stopped their runtime — which were already working and
+          resume first.
         </LI>
         <LI>
           <Strong>Continuations</Strong> of unfinished work, which finish what a Run began.
@@ -1318,6 +1320,25 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         holds the Run until it is lifted. A Run whose model becomes unavailable more than ten times
         ends as an <Strong>Error</Strong> instead of pausing again; these pauses never count toward
         the five restarts.
+      </P>
+
+      <H3 id="paused-for-runtime">Paused after the server stopped its runtime</H3>
+      <P>
+        Each Run&apos;s model turn runs in a program of its own, OpenCode. When the server stops
+        that program in the middle of the work — on Linux nearly always because the machine or
+        container ran out of memory, and the system ends the program holding the most to free
+        some — the Run does not end in an Error. It pauses the way it does for a restart: back to
+        the queue as the same Run with its transcript, tokens, saved progress and Effects, and the
+        time it had left, then first in line to continue with a new runtime. Its log has a{" "}
+        <Code>[paused]</Code> line that says what stopped it, and says so when the server was out
+        of memory.
+      </P>
+      <P>
+        These pauses count toward the same five as restarts. A Run whose work keeps being cut off
+        ends as an <Strong>Error</Strong> that names the cause: when it was memory, give the
+        Genosyn host or container more memory or swap, or let fewer Runs use the AI Model at once
+        with <DocLink to="/docs/routines#concurrent-runs">Concurrent Routine Runs</DocLink>. A chat
+        whose runtime the server stopped reports the same cause instead of answering.
       </P>
 
       <H3 id="crash-mid-run">The server stopped mid-run</H3>

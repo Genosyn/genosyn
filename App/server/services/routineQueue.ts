@@ -451,7 +451,7 @@ async function skipQueuedRun(run: Run, reason: string): Promise<void> {
           status: "error",
           errorKind: "interrupted",
           finishedAt: new Date(),
-          logContent: `${run.logContent ?? ""}\n[queue] ${run.pauseReason === "outage" ? "Paused while its AI Model was unavailable" : run.pauseReason === "person" ? "Paused while it waited on a person" : "Paused for a restart"}, this Run could not continue: ${reason}\n`,
+          logContent: `${run.logContent ?? ""}\n[queue] ${run.pauseReason === "outage" ? "Paused while its AI Model was unavailable" : run.pauseReason === "person" ? "Paused while it waited on a person" : run.pauseReason === "runtime" ? "Paused after its runtime was stopped" : "Paused for a restart"}, this Run could not continue: ${reason}\n`,
         }
       : {
           routineId: run.routineId,

@@ -49,6 +49,7 @@ export function runStatusLabel(
 /** Why a paused Run waits, in a phrase: "while its AI Model was unavailable". */
 export function runPauseWhy(pauseReason?: RunPauseReason | null): string {
   if (pauseReason === "person") return "waiting for a person";
+  if (pauseReason === "runtime") return "after the server stopped its runtime";
   return pauseReason === "outage" ? "while its AI Model was unavailable" : "while Genosyn restarted";
 }
 
@@ -62,6 +63,8 @@ export function runStatusHint(
     return "Paused waiting for a person. It keeps its work so far, costs nothing while it waits, and continues where it stopped as soon as they come.";
   if (status === "queued" && paused && pauseReason === "outage")
     return "Paused while its AI Model was unavailable. It keeps its work so far and continues where it stopped once the AI Model answers again.";
+  if (status === "queued" && paused && pauseReason === "runtime")
+    return "Paused after the server stopped the program running it, most often for want of memory. It keeps its work so far and continues where it stopped with a new runtime.";
   if (status === "queued" && paused)
     return "Paused while Genosyn restarted. It keeps its work so far and continues where it stopped as soon as it can start again.";
   if (status === "queued")

@@ -14,6 +14,7 @@ import type { AgentMessage, AgentTool, StreamCallbacks } from "./types.js";
 import type { PrivilegedToolCallAuthorizer } from "../memberTurnAuthority.js";
 import { formatModelError } from "./modelError.js";
 import { classifyModelError, type ModelUnavailability } from "./modelOutage.js";
+import { runtimeLossOf, type RuntimeLoss } from "./runtimeLoss.js";
 import { recordModelFailure, recordModelSuccess } from "../modelAvailability.js";
 import {
   createParallelDelegationTool,
@@ -165,6 +166,13 @@ export type EmployeeAgentResult =
        * be answered, background work defers (`services/modelAvailability.ts`).
        */
       unavailable?: ModelUnavailability;
+      /**
+       * Set when the system ended the program running the turn — on Linux
+       * nearly always the out-of-memory killer (`runtimeLoss.ts`). The work
+       * itself did not fail, so a Run pauses and carries on with a new
+       * runtime instead of recording a failure.
+       */
+      runtimeLost?: RuntimeLoss;
     };
 
 /**
@@ -248,14 +256,16 @@ export async function runEmployeeAgent(params: EmployeeAgentParams): Promise<Emp
  * service failing, that is also recorded against the model — a turn that ran
  * out of its runtime's retries on an outage is enough to mark the model
  * unavailable for every AI Employee using it. A turn somebody stopped is
- * never an outage.
+ * never an outage, and neither is one whose runtime the system ended: the
+ * model may have been answering fine.
  */
 function modelFailure(
   model: AIModel,
   signal: AbortSignal | undefined,
   error: unknown,
 ): EmployeeAgentResult {
-  const unavailable = signal?.aborted ? null : classifyModelError(error);
+  const runtimeLost = signal?.aborted ? null : runtimeLossOf(error);
+  const unavailable = signal?.aborted || runtimeLost ? null : classifyModelError(error);
   if (unavailable) {
     try {
       recordModelFailure(model, unavailable, { terminal: true });
@@ -267,6 +277,7 @@ function modelFailure(
     status: "error",
     error: formatModelError(model, error),
     ...(unavailable ? { unavailable } : {}),
+    ...(runtimeLost ? { runtimeLost } : {}),
   };
 }
 

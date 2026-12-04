@@ -22,6 +22,7 @@ import {
   type OpenCodeServer,
 } from "./opencodeServer.js";
 import {
+  lostRuntime,
   openCodeAgentPrompt,
   runOpenCodeSession,
   SILENT_STOP_NUDGE,
@@ -29,6 +30,7 @@ import {
   turnThinking,
   type OpenCodeTurnParams,
 } from "./opencodeRuntime.js";
+import { OpenCodeRuntimeLostError } from "./runtimeLoss.js";
 import { ADAPTIVE_THINKING_OUTPUT_LIMIT, THINKING_BUDGETS } from "./thinkingParams.js";
 import { OpenCodeToolGate } from "./opencodeToolGate.js";
 import { ModelTurnWatch } from "./modelStream.js";
@@ -1254,6 +1256,45 @@ test(
       await assert.rejects(fetch(ownedServer.url, { signal: AbortSignal.timeout(2000) }));
     } finally {
       controller.abort();
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "an OpenCode the system kills mid-turn is a lost runtime, whichever connection drops first",
+  { timeout: 180_000 },
+  async () => {
+    let ownedServer: OpenCodeServer | undefined;
+    const fixture = await fakeProvider(() => "hang");
+    try {
+      // The way the out-of-memory killer ends it: SIGKILL to the process alone.
+      const failure = await realTurn(
+        customFixtureModel(fixture.baseURL),
+        [],
+        {
+          callbacks: {
+            onText: (text) => {
+              if (text.includes("Working") && ownedServer?.processId)
+                process.kill(ownedServer.processId, "SIGKILL");
+            },
+          },
+        },
+        (server) => {
+          ownedServer = server;
+        },
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      assert.ok(failure, "the turn failed");
+      assert.ok(ownedServer);
+      const lost = await lostRuntime(ownedServer, failure);
+      assert.ok(lost instanceof OpenCodeRuntimeLostError, String(failure));
+      assert.equal(lost.signal, "SIGKILL");
+      // Nothing ran out of memory here, so nothing says it did.
+      assert.equal(lost.outOfMemory, false);
+    } finally {
       await fixture.close();
     }
   },

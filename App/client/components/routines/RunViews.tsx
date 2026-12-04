@@ -150,6 +150,8 @@ export function RunPauseNotice({
             ? `Paused${when ? ` at ${when}` : ""} waiting for a person. This Run keeps its work so far, costs nothing while it waits, and continues where it stopped as soon as they come.`
             : outage
             ? `Paused${when ? ` at ${when}` : ""} while its AI Model was unavailable. This Run keeps its work so far and continues where it stopped once the AI Model answers again — nothing needs doing.`
+            : pauseReason === "runtime"
+            ? `Paused${when ? ` at ${when}` : ""} after the server stopped the program running it, most often for want of memory. This Run keeps its work so far and continues where it stopped with a new runtime — nothing needs doing.`
             : `Paused${when ? ` at ${when}` : ""} while Genosyn restarted. This Run keeps its work so far and continues where it stopped as soon as it can start again — nothing needs doing.`}
         </p>
       </div>
@@ -161,7 +163,9 @@ export function RunPauseNotice({
         ? `Paused ${count === 1 ? "while its AI Model was unavailable" : `${count} times, last while its AI Model was unavailable,`} and resumed; the transcript continues across ${count === 1 ? "it" : "them"}.`
         : pauseReason === "person"
           ? `Paused ${count === 1 ? "to wait for a person" : `${count} times, last to wait for a person,`} and resumed; the transcript continues across ${count === 1 ? "it" : "them"}.`
-          : `Paused for ${count === 1 ? "a restart" : `${count} restarts`} and resumed; the transcript continues across ${count === 1 ? "it" : "them"}.`}
+          : pauseReason === "runtime"
+            ? `Paused ${count === 1 ? "after the server stopped its runtime" : `${count} times, last after the server stopped its runtime,`} and resumed; the transcript continues across ${count === 1 ? "it" : "them"}.`
+            : `Paused for ${count === 1 ? "a restart" : `${count} restarts`} and resumed; the transcript continues across ${count === 1 ? "it" : "them"}.`}
     </p>
   );
 }

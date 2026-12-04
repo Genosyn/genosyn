@@ -8,6 +8,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { Config } from "@opencode-ai/sdk/v2";
 import { withAgentPromptFile } from "./opencodeConfig.js";
+import { OpenCodeRuntimeLostError, readOomKillCount } from "./runtimeLoss.js";
 
 const require = createRequire(import.meta.url);
 export const OPENCODE_START_TIMEOUT_MS = 90_000;
@@ -157,6 +158,9 @@ export async function launchOpenCodeServer(
   const password = randomBytes(32).toString("hex");
   let child: ChildProcess | undefined;
   let untrack: (() => boolean) | undefined;
+  // Set before Genosyn signals the process itself, so its own stop is never
+  // mistaken for the system's.
+  let stopping = false;
   try {
     const directory = args.cwd ? path.resolve(args.cwd) : path.join(home, "workspace");
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -180,6 +184,9 @@ export async function launchOpenCodeServer(
       bin: { opencode: string };
     };
     const executable = path.resolve(path.dirname(packagePath), packageJson.bin.opencode);
+    // The out-of-memory kills counted before this process existed, so a kill
+    // that ends it can be told apart from one the system sent for another reason.
+    const oomKillsAtLaunch = readOomKillCount();
     child = spawn(
       executable,
       ["serve", "--hostname=127.0.0.1", `--port=${port}`, "--log-level=ERROR"],
@@ -208,7 +215,7 @@ export async function launchOpenCodeServer(
       proc.once("exit", (code, signal) =>
         reject(
           started
-            ? new Error(`OpenCode stopped unexpectedly (${signal ?? code ?? "unknown"}).`)
+            ? openCodeExitError({ code, signal, stopping, oomKillsAtLaunch })
             : openCodeStartupFailure(startupOutput, code),
         ),
       );
@@ -266,17 +273,44 @@ export async function launchOpenCodeServer(
       async close() {
         if (closed) return;
         closed = true;
+        stopping = true;
         await stopOpenCodeProcess(proc);
         await rm(home, { recursive: true, force: true });
         untrack?.();
       },
     };
   } catch (error) {
+    stopping = true;
     if (child) await stopOpenCodeProcess(child);
     await rm(home, { recursive: true, force: true });
     untrack?.();
     throw error;
   }
+}
+
+/**
+ * Why a started OpenCode exited. Genosyn only ever stops it with SIGTERM, and
+ * kills it only once it has stopped the turn ({@link stopOpenCodeProcess}), so
+ * a SIGKILL that arrives first came from the system and took the turn's work
+ * with it. When the out-of-memory killer's count moved meanwhile, the server
+ * ran out of memory: the kernel counts that kill before it sends the signal.
+ */
+export function openCodeExitError(args: {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stopping: boolean;
+  oomKillsAtLaunch: number | null;
+  readOomKills?: () => number | null;
+}): Error {
+  if (args.stopping) return new Error("OpenCode was stopped.");
+  if (args.signal === "SIGKILL") {
+    const oomKills = (args.readOomKills ?? readOomKillCount)();
+    return new OpenCodeRuntimeLostError(
+      args.signal,
+      args.oomKillsAtLaunch !== null && oomKills !== null && oomKills > args.oomKillsAtLaunch,
+    );
+  }
+  return new Error(`OpenCode stopped unexpectedly (${args.signal ?? args.code ?? "unknown"}).`);
 }
 
 function openCodeStartupFailure(output: string, code: number | null): Error {

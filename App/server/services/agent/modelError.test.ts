@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 
 import type { AIModel, Provider } from "../../db/entities/AIModel.js";
 import { formatModelError } from "./modelError.js";
+import { OpenCodeRuntimeLostError } from "./runtimeLoss.js";
 
 function model(provider: Provider, overrides: Partial<AIModel> = {}): AIModel {
   return {
@@ -26,6 +27,22 @@ describe("formatModelError classification", () => {
       assert.match(out, /Ask the Genosyn operator/);
       assert.doesNotMatch(out, /AI Model rejected|Replace the saved API key|Open Settings/);
     }
+  });
+  test("says the server ran out of memory when the system killed OpenCode for it", () => {
+    const oom = formatModelError(model("custom"), new OpenCodeRuntimeLostError("SIGKILL", true));
+    assert.match(oom, /^The server ran out of memory while running this work\./);
+    assert.match(oom, /Details: OpenCode stopped because the server ran out of memory \(SIGKILL\)\./);
+    assert.match(oom, /Give the Genosyn host or container more memory, or add swap\./);
+    assert.match(oom, /Concurrent Routine Runs, under Advanced in Settings → Model/);
+    assert.match(oom, /Ask the Genosyn operator to free or add memory, then retry\.$/);
+
+    // A kill nobody can explain stays a runtime failure, memory among the checks.
+    const unexplained = formatModelError(
+      model("custom"),
+      new OpenCodeRuntimeLostError("SIGKILL", false),
+    );
+    assert.match(unexplained, /^The OpenCode runtime could not complete this work\./);
+    assert.match(unexplained, /Check available memory/);
   });
   test("explains authentication failures without duplicating embedded metadata", () => {
     const out = formatModelError(model("openai"), {
