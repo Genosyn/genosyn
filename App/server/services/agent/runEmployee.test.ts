@@ -29,8 +29,8 @@ beforeEach(async () => {
     allowUnsafeHostExecution: true,
   });
   const company = await insert(Company, {
-    name: "OpenCode Co",
-    slug: "opencode-co",
+    name: "Harness Co",
+    slug: "harness-co",
     ownerId: "owner",
   });
   const employee = await insert(AIEmployee, {
@@ -73,29 +73,25 @@ function capture(t: TestContext) {
   const seen: Parameters<typeof agentRuntime.run>[0][] = [];
   t.mock.method(agentRuntime, "run", async (input: Parameters<typeof agentRuntime.run>[0]) => {
     seen.push(input);
-    return { finalText: "Completed through OpenCode", steps: 3, stopReason: "end_turn" };
+    return { finalText: "Completed through the harness", steps: 3, stopReason: "end_turn" };
   });
   return seen;
 }
 
-test("ordinary host turns use OpenCode native coding without the retired file wrappers", async (t) => {
+test("ordinary host turns get Genosyn's coding tools through the registry", async (t) => {
   const seen = capture(t);
   const result = await runEmployeeAgent(params);
   assert.deepEqual(result, {
     status: "ok",
-    finalText: "Completed through OpenCode",
+    finalText: "Completed through the harness",
     steps: 3,
     stopReason: "end_turn",
   });
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].nativeCoding, true);
-  assert.equal(seen[0].cwd, params.cwd);
-  assert.deepEqual(seen[0].toolEnv, params.toolEnv);
-  assert.equal(seen[0].bashTimeoutMs, params.bashTimeoutMs);
   assert.equal(seen[0].model, params.model);
   assert.deepEqual(seen[0].messages, params.messages);
   for (const name of ["bash", "read_file", "write_file", "edit_file", "list_dir", "glob", "grep"]) {
-    assert.equal(seen[0].registry.resolve(name), undefined, name);
+    assert.ok(seen[0].registry.resolve(name), name);
   }
   assert.ok(seen[0].registry.resolve("get_self"));
   assert.equal(seen[0].registry.visibility("get_runtime_diagnostics"), "deferred");
@@ -103,16 +99,16 @@ test("ordinary host turns use OpenCode native coding without the retired file wr
   const diagnostics = JSON.parse(
     (await seen[0].registry.resolve("get_runtime_diagnostics")!.run({})).content,
   );
-  assert.equal(diagnostics.runtime, "opencode");
-  assert.equal(diagnostics.coding.nativeToolsEnabled, true);
+  assert.equal(diagnostics.runtime, "harness");
+  assert.equal(diagnostics.coding.toolsAvailable, true);
   assert.equal(diagnostics.tools.workerRecoveryAvailable, true);
 });
 
-test("ordinary Members do not gain native coding when the default engine changes", async (t) => {
+test("ordinary Members get no coding tools", async (t) => {
   const seen = capture(t);
   const result = await runEmployeeAgent({ ...params, allowPrivilegedToolSources: false });
   assert.equal(result.status, "ok");
-  assert.equal(seen[0].nativeCoding, false);
+  assert.equal(seen[0].registry.resolve("bash"), undefined);
   assert.equal(seen[0].registry.resolve("delegate_parallel_work"), undefined);
   assert.equal(seen[0].registry.resolve("get_parallel_work_result"), undefined);
   assert.ok(seen[0].registry.resolve("get_runtime_diagnostics"));
@@ -124,7 +120,7 @@ test("Repository work sessions retain their exact domain tool surface", async (t
     ...params,
     toolScope: { surfaceOnly: true, genosynTools: ["repository_read_file", "repository_diff"] },
   });
-  assert.equal(seen[0].nativeCoding, false);
+  assert.equal(seen[0].registry.resolve("bash"), undefined);
   assert.deepEqual(seen[0].registry.resident.map((tool) => tool.name).sort(), [
     "repository_diff",
     "repository_read_file",
@@ -135,11 +131,10 @@ test("Repository work sessions retain their exact domain tool surface", async (t
   assert.equal(seen[0].registry.resolve("delegate_parallel_work"), undefined);
 });
 
-test("disabled coding remains disabled with OpenCode", async (t) => {
+test("disabled coding exposes no coding tools", async (t) => {
   const seen = capture(t);
   Object.assign(config.agent.codingTools, { executionMode: "disabled" });
   await runEmployeeAgent(params);
-  assert.equal(seen[0].nativeCoding, false);
   assert.equal(seen[0].registry.resolve("bash"), undefined);
 });
 
@@ -149,16 +144,16 @@ test("a retired execution mode exposes no coding tools at all", async (t) => {
   // raw value must get neither native tools nor the shell adapter.
   Object.assign(config.agent.codingTools, { executionMode: "bubblewrap" });
   await runEmployeeAgent(params);
-  assert.equal(seen[0].nativeCoding, false);
   assert.equal(seen[0].registry.resolve("read_file"), undefined);
   assert.equal(seen[0].registry.resolve("bash"), undefined);
 });
 
-test("the live Member authorizer is forwarded to OpenCode native tool permission requests", async (t) => {
+test("the live Member authorizer guards every coding tool call", async (t) => {
   const seen = capture(t);
-  const authorize = async () => "Membership revoked";
-  await runEmployeeAgent({ ...params, authorizePrivilegedToolCall: authorize });
-  assert.equal(seen[0].authorizePrivilegedToolCall, authorize);
+  await runEmployeeAgent({ ...params, authorizePrivilegedToolCall: async () => "Membership revoked" });
+  const denied = await seen[0].registry.resolve("bash")!.run({ command: "echo hi" });
+  assert.equal(denied.isError, true);
+  assert.match(denied.content, /Membership revoked/);
 });
 
 test("runtime diagnostics observe the active model and worker recovery keeps the live authority gate", async (t) => {
@@ -187,7 +182,7 @@ test("runtime diagnostics observe the active model and worker recovery keeps the
   assert.deepEqual(forwarded, [8000]);
 });
 
-test("restricted model decisions cannot inherit a cwd, environment or native tools", async (t) => {
+test("restricted model decisions cannot inherit a cwd, environment or coding tools", async (t) => {
   const seen = capture(t);
   let called = false;
   const tool: AgentTool = {
@@ -208,9 +203,6 @@ test("restricted model decisions cannot inherit a cwd, environment or native too
     maxSteps: 2,
   });
   assert.equal(result.status, "ok");
-  assert.equal(seen[0].nativeCoding, false);
-  assert.equal(seen[0].cwd, undefined);
-  assert.equal(seen[0].toolEnv, undefined);
   assert.deepEqual(
     seen[0].registry.resident.map((item) => item.name),
     ["submit_decision"],
@@ -219,7 +211,7 @@ test("restricted model decisions cannot inherit a cwd, environment or native too
   assert.equal(called, true);
 });
 
-test("OpenCode step exhaustion stays unfinished at the employee boundary", async (t) => {
+test("step exhaustion stays unfinished at the employee boundary", async (t) => {
   t.mock.method(agentRuntime, "run", async () => ({
     finalText: "Partial work",
     steps: 8,
@@ -234,7 +226,7 @@ test("OpenCode step exhaustion stays unfinished at the employee boundary", async
   });
 });
 
-test("OpenCode failure is surfaced without retrying a second internal harness", async (t) => {
+test("a runtime failure is surfaced without a second attempt at the boundary", async (t) => {
   const run = t.mock.method(agentRuntime, "run", async () => {
     throw Object.assign(new Error("The model is unavailable"), { status: 503 });
   });

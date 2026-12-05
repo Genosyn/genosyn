@@ -18,7 +18,7 @@ import {
   connectApiModel,
   editApiModel,
   replaceApiKey,
-  verifyOpenCodeModel,
+  verifyHarnessModel,
   verifyModelEdit,
 } from "./modelSetup.js";
 import { ModelSetupError } from "./modelCatalog.js";
@@ -104,11 +104,9 @@ for (const provider of ["openai", "anthropic"] as const) {
     assert.ok(!saved.configJson.includes("secret-key"));
     assert.equal(calls.length, 1);
     assert.equal(calls[0].model.provider, provider);
-    assert.equal(calls[0].nativeCoding, false);
     assert.equal(calls[0].registry.resident.length, 1);
+    assert.equal(calls[0].registry.resolve("bash"), undefined, "no coding tools");
     assert.equal(calls[0].maxSteps, 2);
-    assert.equal(calls[0].cwd, undefined);
-    assert.equal(calls[0].toolEnv, undefined);
   });
 }
 
@@ -152,7 +150,7 @@ for (const options of [{ textOnly: true }, { tool: "wrong_tool" }, { ok: false }
   test(`a reply without successful harmless tool use fails verification: ${JSON.stringify(options)}`, async (t) => {
     const model = await existing();
     mockModel(t, "openai", options);
-    await assert.rejects(verifyOpenCodeModel(model), /tool-use test/);
+    await assert.rejects(verifyHarnessModel(model), /tool-use test/);
   });
 }
 

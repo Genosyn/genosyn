@@ -453,7 +453,7 @@ describe("what a session may do is decided when it starts", () => {
     const row = await pickups().findOneByOrFail({ id: queued.id });
     assert.equal(row.proactiveReview, true);
     assert.equal(row.mailDeliveryMode, "review");
-    assert.notEqual(params.nativeCoding, true);
+    assert.equal(params.registry.resolve("bash"), undefined, "no coding tools");
     assert.match(params.system, /This is proactive preparation/);
   });
 

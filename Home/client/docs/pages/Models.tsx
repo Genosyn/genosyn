@@ -27,8 +27,8 @@ export function Models() {
             OpenAI-compatible endpoint, or eligible ChatGPT subscription access for OpenAI — and
             attach it to as many
             AI Employees as you like: they share one set of keys and settings. Each employee can
-            have several attached and keeps exactly one <Strong>active</Strong>. OpenCode runs
-            API-key and custom models, with host coding access enabled by default.
+            have several attached and keeps exactly one <Strong>active</Strong>. Genosyn&apos;s own
+            harness runs API-key and custom models, with host coding access enabled by default.
           </>
         }
       />
@@ -235,7 +235,8 @@ export function Models() {
         </LI>
         <LI>
           A ChatGPT sign-in: the <Strong>ChatGPT sign-in</Strong> and its <Strong>Model</Strong>.
-          Codex manages its context and Runs.
+          Its context window is the one ChatGPT gives the model, and it runs one turn at a time,
+          so neither setting appears.
         </LI>
         <LI>
           Last, on an employee&apos;s page, <Strong>Detach from</Strong> the employee; in Settings →
@@ -310,8 +311,8 @@ export function Models() {
         when every other key is refused; once it wakes it takes its turn again. When every key is
         resting, a new session opens on the one whose rest ends soonest. Anything else — a
         malformed or over-long request, an unknown model, the provider failing or overloaded, no
-        answer at all — is not about the key, so it goes back unchanged, and OpenCode retries the
-        temporary ones itself; a service that keeps failing makes the model{" "}
+        answer at all — is not about the key, so it goes back unchanged, and Genosyn&apos;s harness
+        retries the temporary ones; a service that keeps failing makes the model{" "}
         <a href="#unavailable">unavailable</a>. When every key is refused, the chat or Run reports
         the provider&apos;s own error, the last key&apos;s or an earlier key&apos;s — except when
         every key is only rate-limited: that is the service saying &quot;not now&quot;, so the
@@ -330,10 +331,11 @@ export function Models() {
 
       <H2 id="supported-providers">Provider kinds</H2>
       <P>
-        Three provider kinds cover every setup. API-key and custom-endpoint models use the bundled,
-        pinned OpenCode runtime. Genosyn starts it automatically and supplies the selected model,
-        company context, and granted tools. OpenAI subscription models use OpenAI&apos;s official
-        Codex app-server.
+        Three provider kinds cover every setup, and every AI Model runs in Genosyn&apos;s own
+        harness, inside the App&apos;s server process; there is no separate runtime to start. The
+        harness gives the selected model its company context and granted tools. The one exception
+        is an OpenAI subscription on a Business or Enterprise access token, which runs through
+        OpenAI&apos;s official Codex app-server.
       </P>
 
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -383,18 +385,20 @@ export function Models() {
         </LI>
         <LI>
           <Strong>OpenAI API key.</Strong> Paste an OpenAI Platform API key for direct, usage-based
-          access through OpenCode.
+          access through the OpenAI Responses API.
         </LI>
         <LI>
           <Strong>OpenAI subscription.</Strong> Complete ChatGPT device sign-in or paste a Codex
-          access token from an eligible Business or Enterprise workspace. Genosyn runs this model
-          through the pinned <Code>@openai/codex</Code> app-server. It works in the default host
-          execution mode and with command execution disabled.
+          access token from an eligible Business or Enterprise workspace. A device sign-in runs in
+          Genosyn&apos;s harness on ChatGPT&apos;s Codex backend; an access token runs through the
+          pinned <Code>@openai/codex</Code> app-server. Both work in the default host execution
+          mode and with command execution disabled.
         </LI>
         <LI>
           <Strong>Custom.</Strong> Paste a base URL and a model id, plus an optional API key if your
           endpoint requires one. Genosyn tests a real tool-use reply before saving the endpoint.
-          OpenCode then sends model requests to that endpoint.
+          Genosyn&apos;s harness then sends model requests to that endpoint as OpenAI-compatible
+          chat completions.
         </LI>
       </UL>
 
@@ -471,6 +475,16 @@ export function Models() {
         </ExtLink>
         .
       </P>
+      <P>
+        After a device sign-in, Genosyn&apos;s harness sends the model&apos;s requests to
+        ChatGPT&apos;s Codex backend — the service the Codex app uses — with the sign-in&apos;s
+        tokens, refreshes them before they expire, and saves the refreshed sign-in at once. That
+        backend is not a public API: OpenAI may change it, and a change can stop these models until
+        Genosyn is updated. If ChatGPT ends the sign-in, the model asks you to sign in with ChatGPT
+        again. When the plan reaches its usage limit, the model is{" "}
+        <a href="#unavailable">unavailable</a> until the limit resets, and its Routines wait for
+        it. An access-token model runs through the official Codex app-server instead.
+      </P>
       <Callout kind="info" title="Host coding is the default">
         <Code>config.agent.codingTools.executionMode</Code> ships as <Code>host</Code>. Coding
         commands run directly on the host with the App process user&apos;s filesystem and network
@@ -499,12 +513,13 @@ export function Models() {
 
       <Callout kind="info" title="Encrypted at rest, ephemeral when materialized.">
         API keys (every key in a model&apos;s pool), endpoints, and OpenAI subscription credentials are
-        AES-256-GCM encrypted in the database. Genosyn keeps the selected model&apos;s API keys and
-        gives OpenCode a temporary token for its model-request proxy. Managed Codex authentication
-        requires file-backed state,
-        so a subscription login or Run gets a new locked temporary <Code>CODEX_HOME</Code>; Genosyn
-        materializes the credential there, never in the employee workspace, and removes the
-        directory afterward. The app-server itself gets a separate empty scratch directory. This is
+        AES-256-GCM encrypted in the database. Genosyn keeps the selected model&apos;s API keys in
+        a per-turn model-request proxy and gives its harness only a disposable token for it.
+        Managed Codex authentication requires file-backed state, so a ChatGPT device sign-in, a
+        lookup of a workspace&apos;s default model, and an access-token Run each get a new locked
+        temporary <Code>CODEX_HOME</Code>; Genosyn materializes the credential there, never in the
+        employee workspace, and removes the directory afterward. A signed-in model&apos;s own turns
+        keep its session in memory and never write it to disk. The app-server itself gets a separate empty scratch directory. This is
         credential lifecycle management; default host execution does not isolate processes from one
         another. Cleanup retries, and startup removes stale Genosyn Codex directories left by a
         prior crash. A model&apos;s credentials belong to the company and live on its one row:
@@ -515,17 +530,22 @@ export function Models() {
       <H2 id="context-window">Context window</H2>
       <P>
         Every turn includes the employee&apos;s Soul, Skills, and tools, and tool results add more
-        history as work progresses. OpenCode owns context management and compaction for API-key and
-        custom models. Genosyn passes the model&apos;s known context window to it; the Codex
-        app-server manages context for subscription models.
+        history as work progresses. Genosyn&apos;s harness manages the context against the
+        model&apos;s known context window. It cuts a long tool result to
+        fit the window. When a turn&apos;s prompt reaches 80% of the window, it first empties old
+        tool results, keeping the four most recent; if the prompt is still above 70%, it asks the
+        model to summarize the turn so far and continues from the original request plus that
+        summary. A Claude turn that has been thinking goes straight to the summary, since Claude
+        refuses earlier thinking once a message before it has changed. A ChatGPT sign-in&apos;s
+        window is the one ChatGPT gives the model; the Codex app-server manages context for an
+        access-token model.
       </P>
       <P>
-        When OpenCode compacts a long conversation into a summary, the employee&apos;s whole system
-        prompt — its Soul, Memory, Skills, Policies and, in a Run, the Routine&apos;s brief — stays:
-        Genosyn gives it to OpenCode as the prompt of the agent it runs, which goes with every
-        request. A known window also sizes each Run: once a Run&apos;s conversation has filled half
-        the room the window leaves after its opening brief, its next saved checkpoint hands the
-        work to a fresh Run with a short conversation (see{" "}
+        When the harness summarizes a long turn, the employee&apos;s whole system prompt — its
+        Soul, Memory, Skills, Policies and, in a Run, the Routine&apos;s brief — stays, since it
+        goes with every request. A known window also sizes each Run: once a Run&apos;s
+        conversation has filled half the room the window leaves after its opening brief, its next
+        saved checkpoint hands the work to a fresh Run with a short conversation (see{" "}
         <DocLink to="/docs/routines#continuations">continuations</DocLink>). With no known window,
         only the two-million-token batch applies, so set the window on a self-hosted model.
       </P>
@@ -694,8 +714,9 @@ export function Models() {
 
       <H2 id="built-in-tools">Built-in agent tools</H2>
       <P>
-        API-key and custom-endpoint models run through OpenCode; an OpenAI subscription model runs
-        through the official Codex app-server. Both receive the same granted product and built-in
+        Every AI Model runs in Genosyn&apos;s own harness, which runs the tools the model calls one
+        at a time; an OpenAI subscription on an access token runs through the official Codex
+        app-server. Both receive the same granted product and built-in
         browser <Strong>catalogue</Strong>. Subscription turns omit parallel delegation because they
         serialize on the model&apos;s credential-refresh lock. The installation mode controls coding
         tools and user-configured stdio MCP as described below. An employee is shown a small working
@@ -704,9 +725,11 @@ export function Models() {
       </P>
       <UL>
         <LI>
-          <Strong>Coding tools.</Strong> Ordinary employee work uses OpenCode&apos;s native file,
-          search, edit, and shell tools in the default host mode. Subscription models use
-          Genosyn&apos;s coding tools through Codex. Host commands execute with the App process
+          <Strong>Coding tools.</Strong> Ordinary employee work uses Genosyn&apos;s own file,
+          search, edit, and shell tools in the default host mode: <Code>bash</Code>,{" "}
+          <Code>read_file</Code>, <Code>write_file</Code>, <Code>edit_file</Code>,{" "}
+          <Code>list_dir</Code>, <Code>glob</Code> and <Code>grep</Code>. Access-token models use
+          the same tools through Codex. Host commands execute with the App process
           user&apos;s authority. Disabled mode omits coding entirely. Restricted review turns omit
           coding, and Repository work sessions use only their scoped
           <Code> repository_*</Code> tools and the Repository&apos;s command policy.
@@ -816,8 +839,8 @@ export function Models() {
           available where the model has <Code>none</Code>.
         </LI>
         <LI>
-          <Strong>ChatGPT sign-ins</Strong> — the Codex runtime&apos;s per-turn effort, from the
-          levels the pinned Codex release lists for the model, Ultra included.
+          <Strong>ChatGPT sign-ins</Strong> — their reasoning effort, from the levels the pinned
+          Codex release lists for the model, Ultra included.
         </LI>
         <LI>
           <Strong>Custom endpoints</Strong> — none until an owner turns{" "}
@@ -850,23 +873,16 @@ export function Models() {
 
       <H3 id="model-errors">When a chat or Run reports a model error</H3>
       <P>
-        OpenCode manages temporary model-service retries for API-key and custom models; a key the
-        provider refuses first moves the request to the next of the model&apos;s{" "}
-        <a href="#api-keys">API keys</a>. The Codex app-server manages subscription retries.
-        Genosyn keeps the same Run while the runtime
-        retries; cancelling work or reaching the Run deadline stops it. If the runtime cannot
-        complete a model request, the Run ends with <Strong>Error</Strong> — unless the model is{" "}
-        <a href="#unavailable">unavailable</a>, when the Run pauses and a chat message waits until
-        it is back. Retry timing and context compaction belong to the selected runtime rather than
-        a second Genosyn model loop.
-      </P>
-      <P>
-        If Genosyn loses the response connection while OpenCode is still working, it reconnects to
-        the same session with exponential backoff: roughly 1s, 2s, 4s, 8s and 16s, then up to 30s.
-        It reads the existing session&apos;s progress and final result, preserving completed work
-        without submitting the request again. Recovery stops on cancellation, the original Run or
-        chat deadline, or ten consecutive failed reconnection attempts. Retries appear in the Run
-        log.
+        Genosyn&apos;s harness retries a temporary model failure — a rate limit, a server error,
+        an overload, a dropped connection — up to five times, with growing waits or the wait the
+        provider asks for, at most 30 seconds each; a key the provider refuses first moves the
+        request to the next of the model&apos;s <a href="#api-keys">API keys</a>. A ChatGPT
+        plan&apos;s usage limit is not retried: it lasts until the plan resets. The Codex
+        app-server manages an access-token model&apos;s retries. Genosyn keeps the same Run while the runtime
+        retries; cancelling work or reaching the Run deadline stops it. Retries appear in the Run
+        log. If the runtime cannot complete a model request, the Run ends with{" "}
+        <Strong>Error</Strong> — unless the model is <a href="#unavailable">unavailable</a>, when
+        the Run pauses and a chat message waits until it is back.
       </P>
       <P>
         The error names the model used for that turn, shows the safe host-only endpoint, and

@@ -25,9 +25,9 @@ Genosyn is a self-hosted platform for running companies with AI Employees.
   whole install.
 - **AI Employees** have a Soul, Skills, and Routines (markdown stored in the
   database), hold **Grants** to resources (Connections, Vault items,
-  Repositories, Bases, mailboxes, and more), and run turns through the pinned
-  OpenCode runtime (API-key and custom AI Models) or the official Codex
-  app-server (ChatGPT subscription models). Genosyn supplies each turn's
+  Repositories, Bases, mailboxes, and more), and run turns through Genosyn's
+  own harness inside the App process (API-key and custom AI Models) or the
+  official Codex app-server (ChatGPT subscription models). Genosyn supplies each turn's
   context and tools: the built-in `genosyn` tools, served by a loopback-only
   internal API; browser tools; and MCP servers a company configures.
 - **Genosyn Connect** (`Connect/`) is a separate, stateless OAuth broker
@@ -302,8 +302,8 @@ trusted-origin check, is in `App/server/index.ts`.
   `Meeting.customerChosen`, or a Member without Finance access reading a meeting's
   Customer.
 
-- **AI Employee commands run on the host, with no OS sandbox.** OpenCode's
-  native coding tools, Genosyn's coding tools, Repository work-session
+- **AI Employee commands run on the host, with no OS sandbox.** Genosyn's
+  coding tools, Repository work-session
   commands, command Checks, stdio MCP servers, and server-managed git all run
   as the App process user, with its filesystem and network authority. That
   includes reading `App/data/`, where the database and the instance secrets
@@ -469,13 +469,13 @@ Most, roughly in order:
    tokens, Vault items and Vault sources, repository tokens and SSH keys
    (`App/server/services/repositories.ts`), SSO client secrets, TOTP seeds.
 4. **The AI runtime boundary**:
-   - the per-turn model proxy that keeps API keys in the App and gives
-     OpenCode a disposable token (`App/server/services/agent/opencodeProxy.ts`),
+   - the per-turn model proxy that keeps API keys in the App and gives the
+     harness a disposable token (`App/server/services/agent/modelProxy.ts`),
      including an AI Model's pool of API keys, which it spreads sessions
      across and fails over between when a key is refused
      (`App/server/services/agent/apiKeyRing.ts`);
-   - OpenCode process setup (`App/server/services/agent/opencodeServer.ts`,
-     `App/server/services/agent/opencodeRuntime.ts`);
+   - the harness that runs a turn's model and tool loop, and the requests it
+     builds for each provider (`App/server/services/agent/harness/`);
    - the Codex runtime (`App/server/services/agent/codexRuntime.ts`,
      `App/server/services/codexSubscription.ts`);
    - MCP tokens and what they are bound to (`App/server/services/mcpTokens.ts`);

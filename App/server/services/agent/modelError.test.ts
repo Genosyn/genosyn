@@ -3,7 +3,6 @@ import { describe, test } from "node:test";
 
 import type { AIModel, Provider } from "../../db/entities/AIModel.js";
 import { formatModelError } from "./modelError.js";
-import { OpenCodeRuntimeLostError } from "./runtimeLoss.js";
 
 function model(provider: Provider, overrides: Partial<AIModel> = {}): AIModel {
   return {
@@ -16,34 +15,6 @@ function model(provider: Provider, overrides: Partial<AIModel> = {}): AIModel {
 }
 
 describe("formatModelError classification", () => {
-  test("identifies local OpenCode failures separately from provider rejections", () => {
-    for (const message of [
-      "OpenCode did not start within 90 seconds.",
-      "Could not launch the installed OpenCode runtime (ENOENT).",
-      "OpenCode's activity stream ended before the turn finished.",
-    ]) {
-      const out = formatModelError(model("openai"), new Error(message));
-      assert.match(out, /^The OpenCode runtime could not complete this work\./);
-      assert.match(out, /Ask the Genosyn operator/);
-      assert.doesNotMatch(out, /AI Model rejected|Replace the saved API key|Open Settings/);
-    }
-  });
-  test("says the server ran out of memory when the system killed OpenCode for it", () => {
-    const oom = formatModelError(model("custom"), new OpenCodeRuntimeLostError("SIGKILL", true));
-    assert.match(oom, /^The server ran out of memory while running this work\./);
-    assert.match(oom, /Details: OpenCode stopped because the server ran out of memory \(SIGKILL\)\./);
-    assert.match(oom, /Give the Genosyn host or container more memory, or add swap\./);
-    assert.match(oom, /Concurrent Routine Runs, under Advanced in Settings → Model/);
-    assert.match(oom, /Ask the Genosyn operator to free or add memory, then retry\.$/);
-
-    // A kill nobody can explain stays a runtime failure, memory among the checks.
-    const unexplained = formatModelError(
-      model("custom"),
-      new OpenCodeRuntimeLostError("SIGKILL", false),
-    );
-    assert.match(unexplained, /^The OpenCode runtime could not complete this work\./);
-    assert.match(unexplained, /Check available memory/);
-  });
   test("explains authentication failures without duplicating embedded metadata", () => {
     const out = formatModelError(model("openai"), {
       status: 401,
@@ -113,19 +84,30 @@ describe("formatModelError classification", () => {
   test("recognizes timeouts by status, name, and message", () => {
     const gateway = formatModelError(model("openai"), { statusCode: 504, message: "gateway" });
     assert.match(gateway, /did not respond in time/);
-    assert.match(gateway, /OpenCode manages model retries/);
+    assert.match(gateway, /Genosyn retries the AI Model/);
     assert.match(gateway, /within the Run or chat deadline/);
     assert.match(
       formatModelError(model("openai"), { name: "AbortError", message: "cancelled" }),
       /did not respond in time/,
     );
 
-    const subscription = formatModelError(model("openai", { authMode: "subscription" }), {
+    // A ChatGPT sign-in runs in the harness, which retries it; an access
+    // token runs on the Codex app-server, which does.
+    const signedIn = formatModelError(model("openai", { authMode: "subscription" }), {
       statusCode: 504,
       message: "gateway",
     });
-    assert.match(subscription, /Codex app-server manages retries/);
-    assert.doesNotMatch(subscription, /Genosyn retries unanswered model requests/);
+    assert.match(signedIn, /Genosyn retries the AI Model/);
+    assert.doesNotMatch(signedIn, /Codex app-server/);
+    const accessToken = formatModelError(
+      model("openai", {
+        authMode: "subscription",
+        configJson: JSON.stringify({ codexAccessTokenEncrypted: "sealed" }),
+      }),
+      { statusCode: 504, message: "gateway" },
+    );
+    assert.match(accessToken, /Codex app-server manages retries/);
+    assert.doesNotMatch(accessToken, /Genosyn retries the AI Model/);
   });
 
   test("uses the retry timeout classification for nested causes and permanent responses", () => {
@@ -136,7 +118,7 @@ describe("formatModelError classification", () => {
       }),
     );
     assert.match(nested, /did not respond in time/);
-    assert.match(nested, /OpenCode manages model retries/);
+    assert.match(nested, /Genosyn retries the AI Model/);
     const permanent = formatModelError(model("custom"), {
       status: 400,
       message: "Invalid timeout parameter",
@@ -153,21 +135,30 @@ describe("formatModelError classification", () => {
     assert.match(out, /Set the model’s context window accurately/);
   });
 
-  test("does not offer unavailable context controls or Genosyn retries for subscriptions", () => {
-    const subscription = model("openai", { authMode: "subscription" });
-    const context = formatModelError(subscription, {
+  test("does not offer a context window setting for subscriptions, and names who retries", () => {
+    const signedIn = model("openai", { authMode: "subscription" });
+    const context = formatModelError(signedIn, {
       status: 400,
       message: "Maximum context length exceeded",
     });
-    assert.match(context, /Codex manages the subscription model’s context budget/);
+    assert.match(context, /Genosyn compacts a ChatGPT model’s turn before its context window fills/);
     assert.doesNotMatch(context, /Set the model’s context window/);
+    const provider = formatModelError(signedIn, { status: 503, message: "service unavailable" });
+    assert.match(provider, /Genosyn retries transient model-service failures/);
+    assert.doesNotMatch(provider, /Codex app-server/);
 
-    const provider = formatModelError(subscription, {
-      status: 503,
-      message: "service unavailable",
+    const accessToken = model("openai", {
+      authMode: "subscription",
+      configJson: JSON.stringify({ codexAccessTokenEncrypted: "sealed" }),
     });
-    assert.match(provider, /Codex app-server manages retries/);
-    assert.doesNotMatch(provider, /Genosyn retries transient failures/);
+    assert.match(
+      formatModelError(accessToken, { status: 400, message: "Maximum context length exceeded" }),
+      /Codex manages an access-token model’s context budget/,
+    );
+    assert.match(
+      formatModelError(accessToken, { status: 503, message: "service unavailable" }),
+      /Codex app-server manages retries/,
+    );
   });
 
   test("finds a network code through a bounded cause chain", () => {

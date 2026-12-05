@@ -26,7 +26,7 @@ import { withSchedulerLease } from "./schedulerLeases.js";
  * models pointed at the same Ollama share one GPU as well.
  *
  * A ChatGPT sign-in takes one turn at a time across every employee on it (the
- * per-model lock in `codexSubscription.ts`), so by default it admits one Run at
+ * per-model lock in `subscriptionModelLock.ts`), so by default it admits one Run at
  * a time too: a second Run would only wait on the lock with its clock running,
  * where in the queue it waits for free.
  *

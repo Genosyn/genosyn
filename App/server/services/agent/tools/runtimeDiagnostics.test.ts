@@ -7,12 +7,11 @@ import type { AgentTool } from "../types.js";
 function setup(maxSteps: number | null = 30) {
   const forwarded: unknown[] = [];
   const diagnostics = createRuntimeDiagnostics({
-    runtime: "opencode",
+    runtime: "harness",
     contextWindow: 32000,
     maxSteps,
     bashTimeoutMs: 60000,
     codingMode: "host",
-    nativeCoding: true,
     callbacks: { onContextUsage: (usage) => forwarded.push(usage) },
   });
   const read: AgentTool = {

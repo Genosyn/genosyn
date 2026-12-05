@@ -78,10 +78,10 @@ function interruptedAttempt(
 }
 
 function recordWorkTurns(t: TestContext) {
-  const turns: Array<{ nativeCoding?: boolean; system: string }> = [];
+  const turns: Array<{ coding: boolean; system: string }> = [];
   t.mock.method(agentRuntime, "run", async (params: Parameters<typeof agentRuntime.run>[0]) => {
     if (params.maxSteps !== null) return { finalText: "Noted.", steps: 1, stopReason: "end_turn" };
-    turns.push({ nativeCoding: params.nativeCoding, system: params.system });
+    turns.push({ coding: Boolean(params.registry.resolve("bash")), system: params.system });
     return { finalText: "Repeated the scheduled review.", steps: 3, stopReason: "end_turn" };
   });
   return turns;
@@ -106,7 +106,7 @@ test("a recovery retry repeats scheduled work with that work's scope", async (t)
   assert.equal(retry.continuationReviewOnly, false);
   assert.doesNotMatch(retry.logContent, /Retry preflight failed/);
   assert.equal(turns.length, 1);
-  assert.equal(turns[0].nativeCoding, true, "the retry keeps the native coding its attempt used");
+  assert.equal(turns[0].coding, true, "the retry keeps the coding tools its attempt used");
   assert.doesNotMatch(turns[0].system, /proactive preparation/);
 });
 
@@ -128,6 +128,6 @@ test("a retry of reviewed work stays a review", async (t) => {
   assert.equal(retry.continuationReviewOnly, true);
   assert.equal(retry.status, "reviewed", retry.logContent);
   assert.equal(turns.length, 1);
-  assert.equal(turns[0].nativeCoding, false);
+  assert.equal(turns[0].coding, false);
   assert.match(turns[0].system, /proactive preparation/);
 });

@@ -37,8 +37,8 @@ import { overrideRuntimeSettingsForTests } from "./runtimeSettings.js";
 import { stopStanddowns } from "./standdowns.js";
 
 /**
- * An AI Model that goes down and comes back, end to end: the pinned OpenCode
- * runtime driving a real model server through the per-turn model proxy, the
+ * An AI Model that goes down and comes back, end to end: Genosyn's harness
+ * driving a real model server through the per-turn model proxy, the
  * real Routine runner and queue, the availability breaker and its real check.
  * Nothing between the server and the database is faked.
  *

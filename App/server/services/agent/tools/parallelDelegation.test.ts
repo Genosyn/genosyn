@@ -175,7 +175,7 @@ describe("delegate_parallel_work input", () => {
     assert.equal(result.isError, undefined);
   });
 
-  test("required tools named as OpenCode shows them resolve to the real tool names", async () => {
+  test("required tools named in the legacy genosyn_ form resolve to the real tool names", async () => {
     const seen: DelegatedBrief[] = [];
     const tool = createParallelDelegationTool({
       budget: { remaining: MAX_DELEGATIONS_PER_TURN },

@@ -1,4 +1,4 @@
-import { Agent, setGlobalDispatcher } from "undici";
+import { Agent, buildConnector, setGlobalDispatcher } from "undici";
 
 /**
  * HTTP client configuration for the test run.
@@ -35,4 +35,27 @@ import { Agent, setGlobalDispatcher } from "undici";
  * is on loopback — and costs it a class of failure that only appears under
  * load, which is to say only on CI.
  */
-setGlobalDispatcher(new Agent({ pipelining: 0 }));
+/**
+ * No test reaches ChatGPT or OpenAI's sign-in service. A test that signs in,
+ * tests or runs a ChatGPT-subscription AI Model points the harness at
+ * `chatgptBackend.ts` instead; one that forgot would send a fixture's tokens to
+ * OpenAI, and pass or fail on what OpenAI answered.
+ */
+const LIVE_OPENAI_HOSTS = new Set(["chatgpt.com", "auth.openai.com"]);
+const connect = buildConnector({});
+
+setGlobalDispatcher(
+  new Agent({
+    pipelining: 0,
+    connect: (options, callback) => {
+      if (LIVE_OPENAI_HOSTS.has(options.hostname)) {
+        callback(
+          new Error(`Tests never reach ${options.hostname}: start server/test/chatgptBackend.ts.`),
+          null,
+        );
+        return;
+      }
+      connect(options, callback);
+    },
+  }),
+);

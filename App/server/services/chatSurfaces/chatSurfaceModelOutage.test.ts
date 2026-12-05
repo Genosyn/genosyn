@@ -20,7 +20,7 @@ import { User } from "../../db/entities/User.js";
 import { closeTestDb, initTestDb, insert, resetTestDb } from "../../test/dbHarness.js";
 import { insertEmployeeModel } from "../../test/modelFixtures.js";
 import { modelUnavailability } from "../agent/modelOutage.js";
-import { openCodeError } from "../agent/opencodeEvents.js";
+import { modelRequestError } from "../agent/harness/requestError.js";
 import { agentRuntime } from "../agent/runtime.js";
 import { encryptConnectionConfig } from "../integrations.js";
 import {
@@ -183,20 +183,12 @@ async function back(): Promise<void> {
   await flushModelAvailabilityWrites();
 }
 
-/** What OpenCode throws once its retries are spent on an overloaded service. */
+/** What the harness throws once its retries are spent on an overloaded service. */
 function overloadedError(): Error {
-  return openCodeError({
-    name: "APIError",
-    data: {
-      message: "Overloaded",
-      statusCode: 529,
-      isRetryable: true,
-      responseBody: JSON.stringify({
+  return modelRequestError(529, JSON.stringify({
         type: "error",
         error: { type: "overloaded_error", message: "Overloaded" },
-      }),
-    },
-  } as never);
+      }));
 }
 
 function answering(t: TestContext, text = "Runway is 14 months."): RuntimeParams[] {

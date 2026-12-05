@@ -94,14 +94,15 @@ export function SelfHosting() {
         Members and Routines can create, and monitor your AI Model provider&apos;s concurrency,
         token, spend, and rate limits. Provider-side throttling still applies.
       </P>
-      <Callout kind="info" title="OpenCode and host coding are enabled by default.">
-        The App image includes pinned OpenCode. Genosyn starts it automatically for API-key and
-        custom models and enables native coding tools for ordinary employee work. AI Employee
-        commands — OpenCode&apos;s coding tools, Genosyn&apos;s command tools, Repository
-        work-session commands, command Checks, and server-managed Git — run directly on the host,
-        inside the App container in Docker, with the App process user&apos;s filesystem and network
-        authority. The container keeps Docker&apos;s standard security profile. ChatGPT
-        subscription models keep using the official Codex app-server.
+      <Callout kind="info" title="Host coding is enabled by default.">
+        Every AI Model runs in Genosyn&apos;s own harness, inside the App&apos;s server process,
+        with no separate runtime process per turn. Genosyn enables its coding tools for
+        ordinary employee work. AI Employee commands — Genosyn&apos;s coding and command tools,
+        Repository work-session commands, command Checks, and server-managed Git — run directly on
+        the host, inside the App container in Docker, with the App process user&apos;s filesystem
+        and network authority. The container keeps Docker&apos;s standard security profile. Only an
+        OpenAI subscription on a Business or Enterprise access token runs on the official Codex
+        app-server.
       </Callout>
       <P>
         A working directory, tool permission, command allowlist, or Grant is not an OS sandbox, and

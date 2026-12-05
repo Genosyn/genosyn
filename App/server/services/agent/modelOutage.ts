@@ -198,10 +198,36 @@ function saysOutOfCredit(hints: BodyHints): boolean {
   return (
     type.includes("insufficient_quota") ||
     type.includes("billing") ||
+    // A ChatGPT plan without Codex, or a workspace out of credits.
+    type.includes("usage_not_included") ||
+    type.includes("credits_depleted") ||
+    type.includes("quota_exceeded") ||
     /\bquota\b/.test(hints.message) ||
     hints.message.includes("credit balance") ||
     hints.message.includes("billing")
   );
+}
+
+/**
+ * A ChatGPT plan's usage limit (`usage_limit_reached`, or a workspace owner's
+ * or member's): the subscription's own rate limit, which lifts at `resets_at`.
+ */
+function saysUsageLimit(hints: BodyHints): boolean {
+  return /usage_limit_reached$/.test((hints.type ?? "").toLowerCase());
+}
+
+/** How long until the `resets_at` (seconds since the epoch) a ChatGPT usage-limit body names. */
+function usageLimitResetMs(body: string | null | undefined, now: number): number | null {
+  if (!body) return null;
+  try {
+    const error = asRecord(asRecord(JSON.parse(body))?.error);
+    const resetsAt = finiteNumber(error?.resets_at);
+    if (resetsAt !== null) return Math.max(0, resetsAt * 1000 - now);
+    const resetsIn = finiteNumber(error?.resets_in_seconds);
+    return resetsIn !== null ? Math.max(0, resetsIn * 1000) : null;
+  } catch {
+    return null;
+  }
 }
 
 function saysOverloaded(hints: BodyHints): boolean {
@@ -233,6 +259,15 @@ export function classifyModelResponse(args: {
   const code = hints.type;
   if (status === 429) {
     if (saysOutOfCredit(hints)) return null;
+    if (saysUsageLimit(hints)) {
+      return modelUnavailability("rate_limited", {
+        status,
+        code,
+        retryAfterMs: retryAfterMs ?? usageLimitResetMs(args.body, args.now ?? Date.now()),
+        definite: true,
+        what: "reached its usage limit",
+      });
+    }
     return modelUnavailability("rate_limited", { status, code, retryAfterMs });
   }
   if (status === 529 || (status >= 500 && saysOverloaded(hints))) {
@@ -391,7 +426,7 @@ const ATTACHED = Symbol.for("genosyn.modelUnavailable");
 /**
  * Remember on an error that the runtime saw the AI Model's service fail while
  * the turn ran, so {@link classifyModelError} reports the precise cause — the
- * proxy saw a refused connection where OpenCode only says "HTTP 502".
+ * proxy saw a refused connection where the harness only sees the proxy's 502.
  */
 export function markModelUnavailable<T>(error: T, unavailability: ModelUnavailability): T {
   const record = asRecord(error);
@@ -442,12 +477,13 @@ function providerText(record: Record<string, unknown>): string {
  * problems.
  *
  * Only an error built from the service's answer has a status or words worth
- * reading: the one `openCodeError` makes, which always carries what the
- * provider said on `providerDetail`. Genosyn's own errors carry HTTP statuses
- * and messages too — the status a route answers with, such as the 502 of a
- * letter that could not be written, the OpenCode server's own, a message that
- * happens to say "overloaded" — and those say nothing about the AI Model, so
- * they are never read as one. Work that fails on its own terms and knows the
+ * reading: the ones the harness makes (`modelRequestError`,
+ * `streamedModelError` in `harness/requestError.ts`), which always carry what
+ * the provider said on `providerDetail`. Genosyn's own errors carry HTTP
+ * statuses and messages too — the status a route answers with, such as the 502
+ * of a letter that could not be written, a message that happens to say
+ * "overloaded" — and those say nothing about the AI Model, so they are never
+ * read as one. Work that fails on its own terms and knows the
  * turn's model was unavailable says so with {@link markModelUnavailable}.
  */
 export function classifyModelError(error: unknown): ModelUnavailability | null {
@@ -476,7 +512,7 @@ export function classifyModelError(error: unknown): ModelUnavailability | null {
     // The runtime's message names the status, and its provider detail the
     // error type and words — enough for the markers.
     const type =
-      /\b(overloaded_error|insufficient_quota|billing_error|server_error|api_error)\b/i.exec(words)?.[1] ??
+      /\b(overloaded_error|insufficient_quota|billing_error|server_error|api_error|\w*usage_limit_reached|usage_not_included|\w*credits_depleted)\b/i.exec(words)?.[1] ??
       null;
     return classifyModelResponse({
       status,
@@ -486,7 +522,8 @@ export function classifyModelError(error: unknown): ModelUnavailability | null {
   const transport = classifyModelTransportError(error);
   if (transport) return transport;
   // A streamed error with no status: Anthropic sends an overloaded error as an
-  // event after a 200, and OpenCode reports it by the provider's words alone.
+  // event after a 200, and the harness reports it by the provider's words alone
+  // (`streamedModelError`).
   const words = fromService.map((record) => providerText(record)).join("\n").toLowerCase();
   if (/\boverloaded(_error)?\b/.test(words)) return modelUnavailability("overloaded", { code: "overloaded_error" });
   return null;

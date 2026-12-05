@@ -3,7 +3,6 @@ import type { AIModel } from "../../db/entities/AIModel.js";
 import type { ModelEffort } from "../../../shared/modelEffort.js";
 import { agentRuntime } from "./runtime.js";
 import { config } from "../../../config.js";
-import { codingRuntimeAvailability } from "./codingAvailability.js";
 import {
   gatherEmployeeTools,
   guardPrivilegedTools,
@@ -14,7 +13,6 @@ import type { AgentMessage, AgentTool, StreamCallbacks } from "./types.js";
 import type { PrivilegedToolCallAuthorizer } from "../memberTurnAuthority.js";
 import { formatModelError } from "./modelError.js";
 import { classifyModelError, type ModelUnavailability } from "./modelOutage.js";
-import { runtimeLossOf, type RuntimeLoss } from "./runtimeLoss.js";
 import { recordModelFailure, recordModelSuccess } from "../modelAvailability.js";
 import {
   createParallelDelegationTool,
@@ -32,7 +30,6 @@ import { createRuntimeDiagnostics } from "./tools/runtimeDiagnostics.js";
 import { createDurableParallelResultStore } from "./tools/durableWorkerResults.js";
 import { resolveRecoveryScope } from "./workRecoveryScope.js";
 import {
-  NATIVE_CODING_CAPABILITY,
   prepareRetryCapabilities,
   recordRegistryCapabilities,
   RetryPreflightError,
@@ -42,6 +39,7 @@ import { residentOnlyRegistry, type ToolRegistry } from "./tools/toolRegistry.js
 import { preparingPulse } from "./modelStream.js";
 import type { RunDeadlineNotice } from "../runDeadlineNotice.js";
 import { runCodexSubscriptionTurn } from "./codexRuntime.js";
+import { subscriptionCredentialKind } from "../codexSubscription.js";
 import { CompanyAgentCapacityError, withCompanyAgentCapacity } from "../companyAgentCapacity.js";
 import { issueDelegatedMcpToken, resolveMcpToken, revokeMcpToken } from "../mcpTokens.js";
 import { selfReviewToolScope } from "../proactive/reviewPolicy.js";
@@ -60,8 +58,9 @@ import { decisionStackStateOf, getDecisionStackState } from "../decisionStackSet
  * and the routine runner call.
  *
  * This is the whole runtime job:
- *   1. configure OpenCode, or the official OpenAI Codex subscription runtime,
- *      from the employee's AIModel credentials;
+ *   1. choose Genosyn's harness — every AI Model, ChatGPT sign-ins included —
+ *      or, for a Business or Enterprise access token alone, the official
+ *      OpenAI Codex app-server (`runsOnCodex`);
  *   2. assemble the tool list (coding + genosyn + browser + user MCP servers);
  *   3. let the selected runtime run its loop and forward activity to `callbacks`;
  *   4. tear the bridged MCP connections down.
@@ -166,13 +165,6 @@ export type EmployeeAgentResult =
        * be answered, background work defers (`services/modelAvailability.ts`).
        */
       unavailable?: ModelUnavailability;
-      /**
-       * Set when the system ended the program running the turn — on Linux
-       * nearly always the out-of-memory killer (`runtimeLoss.ts`). The work
-       * itself did not fail, so a Run pauses and carries on with a new
-       * runtime instead of recording a failure.
-       */
-      runtimeLost?: RuntimeLoss;
     };
 
 /**
@@ -256,16 +248,14 @@ export async function runEmployeeAgent(params: EmployeeAgentParams): Promise<Emp
  * service failing, that is also recorded against the model — a turn that ran
  * out of its runtime's retries on an outage is enough to mark the model
  * unavailable for every AI Employee using it. A turn somebody stopped is
- * never an outage, and neither is one whose runtime the system ended: the
- * model may have been answering fine.
+ * never an outage.
  */
 function modelFailure(
   model: AIModel,
   signal: AbortSignal | undefined,
   error: unknown,
 ): EmployeeAgentResult {
-  const runtimeLost = signal?.aborted ? null : runtimeLossOf(error);
-  const unavailable = signal?.aborted || runtimeLost ? null : classifyModelError(error);
+  const unavailable = signal?.aborted ? null : classifyModelError(error);
   if (unavailable) {
     try {
       recordModelFailure(model, unavailable, { terminal: true });
@@ -277,11 +267,20 @@ function modelFailure(
     status: "error",
     error: formatModelError(model, error),
     ...(unavailable ? { unavailable } : {}),
-    ...(runtimeLost ? { runtimeLost } : {}),
   };
 }
 
-/** A subscription turn answered: its model is available (OpenCode turns report per request). */
+/**
+ * Whether this AI Model's turns run on the official Codex app-server rather
+ * than the harness: a subscription model connected with a Business or
+ * Enterprise access token, which Codex turns into an agent identity only it
+ * can use. A ChatGPT sign-in runs in the harness (`agent/chatgptSession.ts`).
+ */
+export function runsOnCodex(model: AIModel): boolean {
+  return model.authMode === "subscription" && subscriptionCredentialKind(model) === "accessToken";
+}
+
+/** A Codex turn answered: its model is available (harness turns report per request). */
 function subscriptionAnswered(model: AIModel, result: { finalText: string; steps: number }): void {
   if (result.steps <= 0 && !result.finalText.trim()) return;
   try {
@@ -328,17 +327,11 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
   const delegationBudget = params.delegationBudget ?? { remaining: MAX_DELEGATIONS_PER_TURN };
   const allowPrivileged = params.allowPrivilegedToolSources ?? true;
   const diagnostics = createRuntimeDiagnostics({
-    runtime: params.model.authMode === "subscription" ? "codex_subscription" : "opencode",
+    runtime: runsOnCodex(params.model) ? "codex_subscription" : "harness",
     contextWindow: params.model.contextWindow,
     maxSteps: params.maxSteps,
     bashTimeoutMs: params.bashTimeoutMs,
     codingMode: config.agent.codingTools.executionMode,
-    nativeCoding:
-      params.model.authMode !== "subscription" &&
-      allowPrivileged &&
-      !params.toolScope?.surfaceOnly &&
-      config.agent.codingTools.executionMode === "host" &&
-      codingRuntimeAvailability().available,
     callbacks: params.callbacks,
     signal: params.signal,
   });
@@ -406,7 +399,7 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
   // long before the AI Model has been asked anything.
   params.callbacks?.onModelPulse?.(preparingPulse("Connecting its tools", params.model.model));
 
-  if (params.model.authMode === "subscription") {
+  if (runsOnCodex(params.model)) {
     return runSubscriptionEmployeeAgent(params, localTools, deferredLocalTools, diagnostics);
   }
 
@@ -427,7 +420,6 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
     browserSessionKey: params.browserSessionKey,
     authorizePrivilegedToolCall: params.authorizePrivilegedToolCall,
     toolScope: params.toolScope,
-    nativeCoding: config.agent.codingTools.executionMode === "host",
     onDeprecatedFamily: (family, target) => {
       console.warn(
         `[genosyn] employee=${params.employeeId} used the deprecated family tool "${family}" ` +
@@ -438,19 +430,12 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
 
   params.callbacks?.onToolsDeferred?.(gathered.registry.stats);
 
-  const nativeCoding =
-    allowPrivileged &&
-    !params.toolScope?.surfaceOnly &&
-    config.agent.codingTools.executionMode === "host" &&
-    codingRuntimeAvailability().available;
-
   // Kept as a backstop even though the resident set is now far under any
   // provider cap: it is the only guard against a 400 that kills the whole run,
-  // and a bridged MCP server could still hand us a hundred tools. Reserve
-  // sixteen slots for OpenCode's native tools when coding is on.
+  // and a bridged MCP server could still hand us a hundred tools.
   gathered.registry.resident = trimToProviderCap(
     gathered.registry.resident,
-    params.model.provider === "openai" ? (nativeCoding ? 112 : 128) : null,
+    params.model.provider === "openai" ? 128 : null,
     params.callbacks,
   );
   attachResultNotice(gathered.registry, params);
@@ -461,20 +446,11 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
       token: params.genosynToken,
       employeeId: params.employeeId,
       registry: gathered.registry,
-      nativeCoding,
       requiredTools: params.requiredTools,
       inherited: params.recoveryRecorder,
     });
     params.recoveryRecorder = recorder;
     recordRegistryCapabilities(gathered.registry, recorder, params.recoveryGrantObserver);
-    const nativeAuthorizer =
-      nativeCoding && (tokenInfo?.runId || params.recoveryGrantObserver)
-        ? async () => {
-            const grants = await recorder.record([NATIVE_CODING_CAPABILITY]);
-            await params.recoveryGrantObserver?.(grants);
-            return params.authorizePrivilegedToolCall?.() ?? null;
-          }
-        : params.authorizePrivilegedToolCall;
     const result = await agentRuntime.run({
       model: params.model,
       effort: params.effort,
@@ -484,11 +460,6 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
       registry: gathered.registry,
       maxSteps: params.maxSteps,
       waitForModel: params.waitForModel,
-      cwd: params.cwd,
-      toolEnv: params.toolEnv,
-      bashTimeoutMs: params.bashTimeoutMs,
-      nativeCoding,
-      authorizePrivilegedToolCall: nativeAuthorizer,
       signal: params.signal,
       callbacks: params.callbacks,
     });
@@ -527,8 +498,8 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
  * Keep this separate from the full employee runtime instead of adding a
  * boolean that can be forgotten at a call site: a restricted turn has no cwd,
  * MCP token, tool environment, repo materialization, or discovery catalogue to
- * accidentally widen later. Both OpenCode and the official OpenAI
- * subscription runtime receive the same tiny registry.
+ * accidentally widen later. Both the harness and the official Codex runtime
+ * receive the same tiny registry.
  */
 export async function runRestrictedEmployeeAgent(
   params: RestrictedEmployeeAgentParams,
@@ -549,7 +520,7 @@ async function runRestrictedEmployeeTurn(
 ): Promise<EmployeeAgentResult> {
   const registry = residentOnlyRegistry(params.tools);
   try {
-    if (params.model.authMode === "subscription") {
+    if (runsOnCodex(params.model)) {
       const result = await runCodexSubscriptionTurn({
         model: params.model,
         effort: params.effort,
@@ -573,7 +544,6 @@ async function runRestrictedEmployeeTurn(
       messages: params.messages,
       registry,
       maxSteps: params.maxSteps,
-      nativeCoding: false,
       signal: params.signal,
       callbacks: params.callbacks,
     });
@@ -643,7 +613,6 @@ async function runSubscriptionEmployeeAgent(
       token: params.genosynToken,
       employeeId: params.employeeId,
       registry: gathered.registry,
-      nativeCoding: false,
       requiredTools: params.requiredTools,
       inherited: params.recoveryRecorder,
     });

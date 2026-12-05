@@ -4,9 +4,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { config } from "../../../config.js";
-import type { OpenCodeModel } from "./opencodeConfig.js";
-import { sendThroughOutage, serveOpenCodeModel } from "./opencodeProxy.js";
-import { turnWaitsForModel } from "./opencodeRuntime.js";
+import type { TurnModel } from "./modelConfig.js";
+import { sendThroughOutage, serveModelProxy } from "./modelProxy.js";
+import { turnWaitsForModel } from "./harness/turn.js";
 import type { ModelOutage } from "./types.js";
 
 // The model list is read through the outbound address check; the fake servers
@@ -150,7 +150,7 @@ function modelServer(seen: string[]): Server {
   });
 }
 
-function customModel(port: number): OpenCodeModel {
+function customModel(port: number): TurnModel {
   return {
     id: "fixture",
     provider: "custom",
@@ -160,7 +160,7 @@ function customModel(port: number): OpenCodeModel {
   };
 }
 
-async function post(proxy: { model: OpenCodeModel }) {
+async function post(proxy: { model: TurnModel }) {
   return fetch(`${proxy.model.baseURL}/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${proxy.model.apiKey}`, "Content-Type": "application/json" },
@@ -171,7 +171,7 @@ async function post(proxy: { model: OpenCodeModel }) {
 test("a work turn's request waits for a restarting model server and then gets its answer", async () => {
   const port = await freePort();
   const outages: ModelOutage[] = [];
-  const proxy = await serveOpenCodeModel(customModel(port), undefined, {
+  const proxy = await serveModelProxy(customModel(port), undefined, {
     holdOutages: true,
     onOutage: (outage) => outages.push(outage),
     probeMs: 20,
@@ -199,9 +199,9 @@ test("a work turn's request waits for a restarting model server and then gets it
   }
 });
 
-test("a request that outlasts the hold gets a 503 asking OpenCode to retry at once", async () => {
+test("a request that outlasts the hold gets a 503 asking the harness to retry at once", async () => {
   const port = await freePort();
-  const proxy = await serveOpenCodeModel(customModel(port), undefined, {
+  const proxy = await serveModelProxy(customModel(port), undefined, {
     holdOutages: true,
     holdMs: 80,
     probeMs: 20,
@@ -222,7 +222,7 @@ test("without the hold, or for a hosted provider, a refused connection fails at 
     [customModel(port), {}],
     [{ ...customModel(port), provider: "openai" as const }, { holdOutages: true }],
   ] as const) {
-    const proxy = await serveOpenCodeModel(model, undefined, { ...options, probeMs: 20 });
+    const proxy = await serveModelProxy(model, undefined, { ...options, probeMs: 20 });
     try {
       const response = await fetch(
         `${proxy.model.baseURL}${model.provider === "openai" ? "/responses" : "/chat/completions"}`,
@@ -246,7 +246,7 @@ test("without the hold, or for a hosted provider, a refused connection fails at 
 test("stopping the turn ends a held request", async () => {
   const port = await freePort();
   const controller = new AbortController();
-  const proxy = await serveOpenCodeModel(customModel(port), controller.signal, {
+  const proxy = await serveModelProxy(customModel(port), controller.signal, {
     holdOutages: true,
     probeMs: 20,
   });
@@ -321,7 +321,7 @@ test("a work turn moves to the one model a restarted server now serves", async (
   const upstream = swappedServer("Qwen/Qwen3.9-32B", seen);
   const port = await listening(upstream);
   const changes: Array<{ from: string; to: string }> = [];
-  const proxy = await serveOpenCodeModel(
+  const proxy = await serveModelProxy(
     { ...customModel(port), id: "Qwen/Qwen3.8-27B" },
     undefined,
     {
@@ -362,7 +362,7 @@ test("a chat turn moves too; a 404 from a server that still serves the model pas
   const seen: string[] = [];
   const upstream = swappedServer("Qwen/Qwen3.9-32B", seen);
   const port = await listening(upstream);
-  const proxy = await serveOpenCodeModel({ ...customModel(port), id: "Qwen/Qwen3.8-27B" });
+  const proxy = await serveModelProxy({ ...customModel(port), id: "Qwen/Qwen3.8-27B" });
   try {
     const response = await fetch(`${proxy.model.baseURL}/chat/completions`, {
       method: "POST",
@@ -390,7 +390,7 @@ test("a chat turn moves too; a 404 from a server that still serves the model pas
     }
     res.writeHead(404, { "Content-Type": "application/json" }).end("{}");
   });
-  const held = await serveOpenCodeModel(customModel(await listening(listed)), undefined, {
+  const held = await serveModelProxy(customModel(await listening(listed)), undefined, {
     holdOutages: true,
   });
   try {
@@ -402,7 +402,7 @@ test("a chat turn moves too; a 404 from a server that still serves the model pas
 });
 
 // 2026-10-02: a saturated vLLM took over five minutes to start answering Routine
-// steps. Node's fetch gave up on each at five minutes, and OpenCode sent it again
+// steps. Node's fetch gave up on each at five minutes, and the runtime sent it again
 // from the start, discarding a prompt the server had nearly read.
 test("a self-hosted server gets the long wait to start answering; hosted APIs keep the default", async () => {
   // Answers after 1.5s. The proxy's wait is shortened around that to fit a test;
@@ -423,7 +423,7 @@ test("a self-hosted server gets the long wait to start answering; hosted APIs ke
       [customModel(port), 5_000, 200],
       [{ ...customModel(port), provider: "openai" as const }, 100, 200],
     ] as const) {
-      const proxy = await serveOpenCodeModel(model, undefined, { responseWaitMs });
+      const proxy = await serveModelProxy(model, undefined, { responseWaitMs });
       try {
         const response = await fetch(
           `${proxy.model.baseURL}${model.provider === "openai" ? "/responses" : "/chat/completions"}`,

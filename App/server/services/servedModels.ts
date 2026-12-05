@@ -12,7 +12,7 @@ import { readCustomEndpoint } from "./customEndpoint.js";
  * operator restarted vLLM with another `--model`, every turn failed with "The
  * model … does not exist" until someone retyped the new id on each AI Model
  * card. Now a request the server rejects that way, from a server that serves a
- * single model, is sent to that model instead (see `agent/opencodeProxy.ts`),
+ * single model, is sent to that model instead (see `agent/modelProxy.ts`),
  * and the card adopts it with the new model's context window.
  *
  * Only that rejection triggers a switch. A server's model list alone is not

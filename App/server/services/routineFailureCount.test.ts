@@ -49,8 +49,8 @@ before(async () => {
     void drain(request).then(() => {
       upstreamTurns += 1;
       if (upstreamMode === "reject") {
-        // A permanent 4xx is not retried by OpenCode, so the
-        // turn fails once and immediately rather than riding out ten backoffs.
+        // A permanent 4xx is not retried by the harness, so the turn fails
+        // once and immediately rather than riding out five backoffs.
         response.writeHead(400, { "content-type": "application/json" });
         response.end(JSON.stringify({ error: { message: "the model rejected this request" } }));
         return;

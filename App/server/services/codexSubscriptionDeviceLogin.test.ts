@@ -13,6 +13,7 @@ import { Membership } from "../db/entities/Membership.js";
 import { User } from "../db/entities/User.js";
 import { decryptSecret } from "../lib/secret.js";
 import { closeTestDb, initTestDb, insert, resetTestDb } from "../test/dbHarness.js";
+import { startFakeChatgpt, type FakeChatgpt } from "../test/chatgptBackend.js";
 import { insertEmployeeModel } from "../test/modelFixtures.js";
 import { CodexAppServer } from "./agent/codexAppServer.js";
 import type { PublicSubscriptionDeviceSession } from "./codexSubscription.js";
@@ -68,6 +69,7 @@ const originalTmpDir = process.env.TMPDIR;
 const realCodexStart = CodexAppServer.start;
 
 let tempRoot: string;
+let chatgpt: FakeChatgpt;
 let fixtureRoot: string;
 let subscription!: typeof import("./codexSubscription.js");
 let owner: { companyId: string; actorUserId: string };
@@ -80,9 +82,12 @@ before(async () => {
   process.env.TMPDIR = tempRoot;
   subscription = await import("./codexSubscription.js");
   await initTestDb();
+  // A completed sign-in is tested in the harness, against ChatGPT's backend.
+  chatgpt = await startFakeChatgpt();
 });
 
 after(async () => {
+  await chatgpt.close();
   await closeTestDb();
   Object.assign(security, originalSecurity);
   Object.assign(codingTools, originalCodingTools);

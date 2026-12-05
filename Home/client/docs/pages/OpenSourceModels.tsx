@@ -57,13 +57,13 @@ export function OpenSourceModels() {
 
       <H2 id="the-shape">The shape of the integration</H2>
       <P>
-        Genosyn starts its bundled OpenCode runtime, which talks to your model over an
-        OpenAI-compatible HTTP API. You configure the endpoint in Genosyn; no separate OpenCode
+        Genosyn&apos;s own harness, inside the App&apos;s server process, talks to your model over
+        an OpenAI-compatible HTTP API. You configure the endpoint in Genosyn; no separate runtime
         setup is needed. The runtime path is:
       </P>
       <pre className="mt-4 overflow-x-auto rounded-2xl border border-line bg-paper-raised px-5 py-4 font-mono text-[12.5px] leading-[1.7] text-ink-600">
         {`Genosyn runner + chat
-   └─ managed OpenCode runtime
+   └─ Genosyn's harness, in the App's server process
         └─ HTTP to an OpenAI-compatible /v1/chat/completions endpoint
              └─ your local server (Ollama / vLLM / llama.cpp / LM Studio)
                   └─ the model weights on your GPU or Mac`}
@@ -174,9 +174,10 @@ docker run -d --name vllm --restart unless-stopped --gpus all --ipc=host -p 8000
             term: "--max-model-len 262144",
             def: (
               <>
-                The model&apos;s full native window. A Routine&apos;s conversation reaches
-                100k–230k tokens before OpenCode compacts it, so a 32k window — the CLI&apos;s
-                default — compacts almost every step. Enter the same number as the model&apos;s{" "}
+                The model&apos;s full native window. Genosyn&apos;s harness compacts a
+                Routine&apos;s conversation once it fills 80% of the window, so a 32k window — the
+                CLI&apos;s default — compacts almost every step. Enter the same number as the
+                model&apos;s{" "}
                 <a href="#context-window">context window</a> in Genosyn.
               </>
             ),
@@ -363,8 +364,8 @@ llama-server \\
 
       <H3 id="context-window">Tell Genosyn your context window</H3>
       <P>
-        OpenCode manages history and compaction using the context window Genosyn supplies. Set an
-        accurate window so the runtime can compact before a request grows too large. Self-hosted
+        Genosyn&apos;s harness manages history and compaction using this context window. Set an
+        accurate window so the harness can compact before a request grows too large. Self-hosted
         servers differ in what they publish on <Code>/v1/models</Code>:
       </P>
       <KeyList
@@ -618,8 +619,8 @@ llama-server \\
         <LI>
           <Strong>&quot;This model&apos;s maximum context length is N tokens.&quot;</Strong> The
           prompt outgrew the window. Set the model&apos;s context window under{" "}
-          <Strong>Advanced</Strong> on its card so OpenCode can manage compaction against the
-          actual limit. Reduce large Skills or attached material if
+          <Strong>Advanced</Strong> on its card so Genosyn&apos;s harness can manage compaction
+          against the actual limit. Reduce large Skills or attached material if
           the initial request itself exceeds the window.
         </LI>
         <LI>
@@ -631,7 +632,8 @@ llama-server \\
         </LI>
         <LI>
           <Strong>Employee forgets what a tool told it earlier.</Strong> Long sessions may require
-          OpenCode to compact earlier history. Give the model a longer context, trim the Skills that
+          Genosyn&apos;s harness to compact earlier history: it empties old tool results first,
+          keeping the four most recent. Give the model a longer context, trim the Skills that
           accompany each turn, or save durable findings in a Workstream.
         </LI>
         <LI>

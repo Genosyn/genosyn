@@ -6,13 +6,12 @@ const inputSchema = z.object({ toolName: z.string().trim().min(1).max(128).optio
 
 /** Turn-local facts only: never inspect credentials, environment, prompts or tool results. */
 export function createRuntimeDiagnostics(options: {
-  runtime: "opencode" | "codex_subscription";
+  runtime: "harness" | "codex_subscription";
   contextWindow: number | null;
   /** Null means this turn has no step ceiling; caller cancellation still applies. */
   maxSteps: number | null;
   bashTimeoutMs: number;
   codingMode: "host" | "disabled";
-  nativeCoding: boolean;
   callbacks?: StreamCallbacks;
   signal?: AbortSignal;
 }) {
@@ -102,7 +101,10 @@ export function createRuntimeDiagnostics(options: {
               "Latest reported primary conversation usage; not a prediction of the next request. Unknown values are null.",
           },
           limits: { maxSteps: options.maxSteps, bashTimeoutMs: options.bashTimeoutMs },
-          coding: { configuredMode: options.codingMode, nativeToolsEnabled: options.nativeCoding },
+          coding: {
+            configuredMode: options.codingMode,
+            toolsAvailable: Boolean(registry.resolve("bash")),
+          },
           tools: {
             advertised: registry.resident.length,
             registered: registry.all.size,

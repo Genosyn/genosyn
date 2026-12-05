@@ -3,12 +3,12 @@ import { createServer } from "node:http";
 import { describe, test } from "node:test";
 
 import { ApiKeyRing } from "./apiKeyRing.js";
-import type { OpenCodeModel } from "./opencodeConfig.js";
-import { refusesThinking, serveOpenCodeModel, withoutThinking } from "./opencodeProxy.js";
+import type { TurnModel } from "./modelConfig.js";
+import { refusesThinking, serveModelProxy, withoutThinking } from "./modelProxy.js";
 
 /**
  * A turn's thinking parameters, refused: the per-turn model proxy sends the
- * same request once more without them, before any reply reaches OpenCode,
+ * same request once more without them, before any reply reaches the harness,
  * and the rest of the turn goes without them — so a model or endpoint that
  * rejects a level falls back to its own default instead of failing the reply.
  */
@@ -196,7 +196,7 @@ async function claudeProxy(
     { id: "k1", apiKey: "sk-ant-api03-thinking-key-aaaaaaaa0001", preview: "sk-…0001" },
     { id: "k2", apiKey: "sk-ant-api03-thinking-key-bbbbbbbb0002", preview: "sk-…0002" },
   ];
-  const model: OpenCodeModel = {
+  const model: TurnModel = {
     id: "claude-opus-4-7",
     provider: "anthropic",
     apiKey: keys[0].apiKey,
@@ -205,7 +205,7 @@ async function claudeProxy(
     ...(options.ring ? { keys: new ApiKeyRing("thinking-ring", keys) } : {}),
   };
   const refusals: number[] = [];
-  const proxy = await serveOpenCodeModel(model, undefined, {
+  const proxy = await serveModelProxy(model, undefined, {
     onThinkingRefused: ({ status }) => refusals.push(status),
   });
   return {
@@ -250,7 +250,7 @@ describe("the proxy falls back when the level is refused", () => {
     });
   }
 
-  test("a refusal about something else reaches OpenCode unchanged, without a resend", async () => {
+  test("a refusal about something else reaches the harness unchanged, without a resend", async () => {
     const credit: Reply = {
       status: 400,
       body: JSON.stringify({

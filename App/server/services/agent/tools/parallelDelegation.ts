@@ -356,7 +356,7 @@ function parseInput(
         ? {
             // Checked against the registry and its Grant rules by real name,
             // whether the model wrote the name it was briefed with or the
-            // `genosyn_` form OpenCode showed it.
+            // legacy `genosyn_` form (`unprefixedToolName`).
             requiredTools: [
               ...new Set(requiredTools.map((name: string) => unprefixedToolName(name.trim()))),
             ],

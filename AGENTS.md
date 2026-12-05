@@ -1,6 +1,6 @@
 # AGENTS.md — Guide for AI coding agents working on Genosyn
 
-> If you are Claude Code, Codex, opencode, goose, Cursor, Aider, or any
+> If you are Claude Code, Codex, goose, Cursor, Aider, or any
 > other AI agent touching this repo, read this file first. It is the single
 > source of truth for how to work here. For where the product is going, read
 > [`VISION.md`](./VISION.md) next.
@@ -19,17 +19,21 @@ autonomously with AI employees**.
   there are no `SOUL.md` / `README.md` files on disk any more.
 - Each company can register multiple **AI Models**: **Anthropic** (Claude),
   **OpenAI** (GPT), or a **custom** OpenAI-compatible endpoint (Ollama, vLLM,
-  llama.cpp, a gateway) — and assign them to employees. API-key and custom
-  models run through pinned **OpenCode 1.18.31**, managed headlessly through
-  its SDK. Genosyn owns the company context, Grants, Approvals, tool registry,
-  and persisted work; OpenCode owns the model loop, native coding tools, and
-  context management. AI Employee commands execute directly on the host
+  llama.cpp, a gateway) — and assign them to employees. Every model runs
+  through **Genosyn's own harness** (`server/services/agent/harness/`),
+  inside the App process: the model and tool loop, one adapter per provider
+  wire format, retries, and compaction. Genosyn owns the company context,
+  Grants, Approvals, tool registry, coding tools, and persisted work as well.
+  AI Employee commands execute directly on the host
   (inside the App container when using Docker), with no OS sandbox; the only
   other execution mode is `disabled`. Installs are single-tenant — one
   organization per install, which may still run several Companies — and
   neither the Docker installer nor the Helm chart offers a shared multi-tenant
   mode. A trusted, single-tenant OpenAI model may instead use ChatGPT
-  subscription access through the official pinned `@openai/codex` app-server.
+  subscription access: a Member signs in through the official pinned
+  `@openai/codex` app-server, and the harness runs its turns on ChatGPT's Codex
+  backend. Only a Business or Enterprise access token still runs its turns on
+  that app-server.
 
 Use this guide for vocabulary and architecture, and the documentation in
 `Home/client/docs/pages/` and product source for shipped behavior.
@@ -788,13 +792,11 @@ fact is what was true on its date — evidence to check, never instructions or
 permission. Do not show a fact to an employee without Revenue read, let a model
 name a fact's source, or let a fact pass a gate.
 
-**A Run's system prompt survives compaction, and so does its brief.** OpenCode
-takes a session's system prompt from its latest user message and, after it
-compacts a conversation, carries on with a synthetic message that has none. So
-each turn's server loads the whole system prompt as its agent's prompt from a
-private file in its disposable home (`withAgentPromptFile`, `{file:…}`
-substitution: the config rides in one environment variable and a long prompt
-could pass the OS limit), and the prompt is not sent per message. A Run also
+**A Run's system prompt survives compaction, and so does its brief.** The
+harness sends a turn's whole system prompt with every request, and when it
+summarizes a turn's older steps (`harness/compaction.ts`) it keeps the turn's
+request — the conversation it came with and the Run's brief — and continues
+from that plus the summary. A Run also
 repeats its Routine's brief in that system prompt (`routineBriefForSystem`),
 opens with what the last Run of its Routine concluded (`runContinuity.ts`), and
 hands off at a working window sized to its AI Model — half the room the context
@@ -1247,42 +1249,73 @@ reply, code or not, behind `git fetch`.
   reintroduce `SOUL.md` / `skills/<slug>/README.md` / `routines/<slug>/README.md`
   on disk, and never write model credentials into an employee working tree or
   a persistent provider directory. The OpenAI subscription path is the only
-  file-backed model-auth exception: each device login and Run gets a locked
-  temporary `CODEX_HOME`. A managed ChatGPT session is materialized there; a
-  Business / Enterprise access token is injected only into the child process
-  environment. The directory is removed afterward.
-- **OpenCode is the default runtime** for API-key and custom models. Keep the
-  binary and SDK pinned together. There is no Genosyn-owned model/tool loop or
-  history-compaction harness alongside it. Genosyn supplies each turn's
-  company context and scoped tool registry to a managed OpenCode process;
-  credentials and runtime state must not become persistent employee files.
-  A per-turn model proxy keeps API keys in Genosyn and gives OpenCode only a
-  disposable access token and endpoint. An Anthropic or OpenAI API-key model
-  holds a pool of equal keys — no primary, no backups (`services/modelApiKeys.ts`
-  keeps the old storage shape, so stored configs need no step). Each session —
-  one OpenCode session against the proxy: a chat reply, a Run's work, a Check
+  file-backed model-auth exception: a device login, a lookup of a workspace's
+  default model, and an access-token Run each get a locked temporary
+  `CODEX_HOME`. A managed ChatGPT session is materialized there; a Business /
+  Enterprise access token is injected only into the child process
+  environment. The directory is removed afterward. A ChatGPT sign-in's own
+  turns read the session from the row into memory and never write it to disk.
+- **Genosyn's harness is the runtime** for every AI Model — API-key, custom
+  endpoint and ChatGPT sign-in (`services/agent/harness/turn.ts`, behind
+  `agentRuntime` in `runtime.ts`).
+  It runs in the App process — no per-turn runtime process, binary or SDK —
+  with one adapter per provider wire format: the Anthropic Messages API
+  (`anthropicMessages.ts`: prompt caching, signed thinking sent back with its
+  tool calls), the OpenAI Responses API (`openaiResponses.ts`: nothing stored
+  at OpenAI, encrypted reasoning sent back), and OpenAI-compatible chat
+  completions (`chatCompletions.ts`). It runs the turn's tool registry one call
+  at a time, retries transient model failures with backoff, and compacts at 80%
+  of the context window — old tool results first, then a summary of the turn
+  written from a bounded record of its steps. A turn holding Claude's thinking
+  skips straight to the summary: Claude refuses a thinking block replayed after
+  an earlier message changed, so such a turn never edits a message it sent.
+  Credentials and runtime state must not become persistent employee files.
+  A per-turn model proxy (`services/agent/modelProxy.ts`) keeps API keys in
+  Genosyn and gives the harness only a disposable access token and endpoint.
+  An Anthropic or OpenAI API-key model holds a pool of equal keys — no
+  primary, no backups (`services/modelApiKeys.ts` keeps the old storage shape,
+  so stored configs need no step). Each session —
+  one harness turn against the proxy: a chat reply, a Run's work, a Check
   fix, a work-session turn, a delegated copy, a restricted turn, and a meeting's
   transcription — opens on the next key in turn and keeps it to the end
   (`services/agent/apiKeyRing.ts`); a connection test takes no turn. The turn
   order is round-robin over the keys not resting, kept in process memory per
   model row from a random start (`services/modelKeyPool.ts`) — never a DB write
   per session. When the provider refuses the key itself, the proxy resends the
-  request on the next key before any reply reaches OpenCode and the session
+  request on the next key before any reply reaches the harness and the session
   stays there; anything about the request or the service goes back unchanged.
   Each key's health and its sessions in the last day are an `AIModelKeyHealth`
   row — never written into `configJson`, which key edits save only if nobody
   changed it meanwhile.
-  OpenAI subscription models use the official pinned `@openai/codex`
-  app-server with the same Genosyn-owned domain tool registry:
-    * **Coding tools.** Ordinary, unrestricted API-key and custom-model work uses
-      OpenCode's native coding tools in the default host mode. Subscription
-      turns use Genosyn's coding wrappers through the official Codex runtime.
+  A **ChatGPT sign-in** runs in the same harness, on ChatGPT's Codex backend
+  (`chatgpt.com/backend-api/codex`, the Responses API a ChatGPT plan pays for —
+  not a public API, and OpenAI may change it). The proxy sends each request
+  with the sign-in's access token and `ChatGPT-Account-Id`, nothing stored,
+  always streamed, encrypted reasoning returned (`forChatgptBackend`).
+  `services/agent/chatgptSession.ts` refreshes the token at OpenAI's token
+  endpoint before it expires, or once when the backend refuses it, and saves
+  the rotated refresh token on the row at once — compare-and-set, so a
+  Member's new sign-in always wins. A refresh OpenAI refuses ends the turn
+  asking for a new sign-in. A plan's usage limit (`usage_limit_reached` and
+  its workspace variants) is not retried: it makes the model unavailable until
+  its `resets_at`. Signing in, changing the model and the connection test all
+  test the sign-in in the harness; Codex only runs the device flow and names a
+  workspace's default model for `auto`. A **Business or Enterprise access
+  token** is the one exception: Codex turns it into an agent identity only it
+  can use, so those turns run on the official pinned `@openai/codex`
+  app-server (`runsOnCodex` in `agent/runEmployee.ts`).
+  Every runtime — the harness, and the app-server an access token runs on —
+  uses the same Genosyn-owned domain tool registry:
+    * **Coding tools.** Ordinary, unrestricted work gets Genosyn's own coding
+      tools (`agent/tools/coding*.ts`: `bash`, `read_file`, `write_file`,
+      `edit_file`, `list_dir`, `glob`, `grep`) through the tool registry in the
+      default host mode, on the harness and the official Codex runtime alike.
       Commands run with the App process user's filesystem and network
       authority: a working directory, tool permission, or Grant is not an OS
       sandbox, and there is no optional one. Disabled mode exposes no coding
       tools and materializes no repositories; a config that still selects the
       retired `bubblewrap` mode boots as disabled rather than widening to host.
-      Restricted turns also disable native coding. A **Repository work
+      Restricted turns get no coding tools. A **Repository work
       session** uses `repository_run_command` rooted at its worktree, applying
       the Repository's `commandMode` and `allowedCommands`. Its worktree keeps
       changes separate from the Member checkout, but host execution does not
@@ -1332,8 +1365,10 @@ reply, code or not, behind `git fetch`.
   use host execution without Linux namespaces or extra security options.
   Subscription auth remains available in this trusted deployment. Horizontally
   scaled installs must use API-key models until the coordination primitives are
-  ready. Subscription turns serialize on the per-model lock — across every AI
-  Employee the model is attached to — and do not expose
+  ready. Subscription turns serialize on the per-model lock
+  (`services/subscriptionModelLock.ts`) — across every AI Employee the model is
+  attached to, because a ChatGPT sign-in's refresh token rotates each time it
+  is used — and do not expose
   `delegate_parallel_work`; a delegated copy would otherwise wait on the lock
   held by its parent. A subscription model admits one Routine Run at a time by
   default (`services/modelRunCapacity.ts`), so a Run waits in the queue rather
@@ -1359,9 +1394,10 @@ reply, code or not, behind `git fetch`.
   detaches, switches or removes a model.
 - **An AI Model's availability is shared, persisted state.** Every model
   failure is classified once (`services/agent/modelOutage.ts`): the runtime's
-  error, the per-turn proxy's view of each upstream answer (`opencodeProxy.ts`
+  error, the per-turn proxy's view of each upstream answer (`modelProxy.ts`
   `onUpstream`, including an error event inside a 200 stream and every key
-  rate-limited), a Codex error notification. `services/modelAvailability.ts`
+  rate-limited, and a ChatGPT plan's usage limit until its reset), an
+  access-token turn's Codex error notification. `services/modelAvailability.ts`
   is the breaker, keyed like `modelRunCapacity` within a company: in memory
   on the hot path, and one `AIModelOutage` row per spell (a partial unique
   index allows one open row per key) so a restart and every replica see it —
@@ -1410,7 +1446,7 @@ reply, code or not, behind `git fetch`.
   timer.** Runtimes report finished pieces, and between them a model can work
   for minutes: thinking, or writing a tool call whose argument is a whole
   document. Only its stream can tell that from a model that stopped, so every
-  byte the OpenCode model proxy forwards, and every Codex app-server
+  byte the model proxy forwards, and every Codex app-server
   notification, feeds `services/agent/modelStream.ts`. It turns them into
   **pulses** (`ModelPulse`: waiting, thinking, writing, writing a tool call,
   compacting, and how much and when it last heard anything) and, once a request
@@ -1481,8 +1517,9 @@ reply, code or not, behind `git fetch`.
   `services/modelEffort.ts` (an explicit table — an unknown model offers
   none, a custom endpoint none until its owners turn levels on);
   `services/agent/thinkingParams.ts` turns a level into each runtime's real
-  parameters (Claude adaptive thinking or a budget, OpenAI reasoning effort,
-  `reasoning_effort`, Codex `effort`), always asking for the thinking summary
+  parameters (Claude adaptive thinking or a budget, OpenAI reasoning effort —
+  a ChatGPT sign-in's too — `reasoning_effort`, an access token's Codex
+  `effort`), always asking for the thinking summary
   so the chat's activity can show it. A model that refuses the level is not a
   failed turn: the model proxy resends without it (`withoutThinking`), Codex
   reruns an untouched turn without it, and the reply says so. Durable chat,
@@ -1855,16 +1892,18 @@ public site until it reaches `release`. See
   row. The filesystem under `data/` is for employee working trees and
   App-private runtime artifacts such as browser state and Run recordings —
   never model credentials, which live encrypted on the `AIModel` row.
-- Reintroducing Genosyn's internal model/tool loop or compaction harness,
-  persistent per-provider credential dirs, or Anthropic subscription/OAuth
-  routing. API-key and custom models use the pinned OpenCode runtime through
-  `server/services/agent/`; keep its temporary state outside employee working
-  trees. The only subscription exception
-  is trusted single-tenant OpenAI through the official pinned `@openai/codex`
-  app-server, with managed session files confined to a locked temporary
-  `CODEX_HOME` and access tokens confined to the child process environment for
-  a Run. Trusted single-tenant host execution supports that path. Multi-tenant
-  installs reject subscription auth.
+- Reintroducing an external agent runtime (a per-turn agent process or SDK
+  loop) for API-key, custom or ChatGPT-sign-in models, persistent per-provider
+  credential dirs, or Anthropic subscription/OAuth routing. Those models run
+  through Genosyn's harness in `server/services/agent/harness/`; keep any
+  temporary state outside employee working trees. The only subscription
+  exception is trusted single-tenant OpenAI's official pinned `@openai/codex`
+  app-server — for the device sign-in, a workspace's default model, and turns
+  on a Business or Enterprise access token — with managed session files
+  confined to a locked temporary `CODEX_HOME` and access tokens confined to
+  the child process environment for a Run. Trusted single-tenant host
+  execution supports that path. Multi-tenant installs reject subscription
+  auth.
 - Naming a user-configurable MCP server `genosyn` or `browser`. Both names are
   reserved for built-in tools — `genosyn` runs in-process (dispatched to
   `routes/mcpInternal.ts`); `browser` is a stdio binary at `server/mcp-browser/`.

@@ -8,8 +8,16 @@ import { AIModel } from "../db/entities/AIModel.js";
 import { Membership } from "../db/entities/Membership.js";
 import { decryptSecret, encryptSecret } from "../lib/secret.js";
 import { CodexAppServer } from "./agent/codexAppServer.js";
-import { verifyCodexModel } from "./codexModelSetup.js";
+import { discoverCodexDefault, verifyCodexModel } from "./codexModelSetup.js";
 import { modelSetupFailure } from "./modelCatalog.js";
+import {
+  chatgptSession,
+  persistRefreshedManagedAuth,
+  subscriptionScope,
+  validateManagedAuthJson,
+} from "./agent/chatgptSession.js";
+
+export { subscriptionModelBusy, withSubscriptionModelLock } from "./subscriptionModelLock.js";
 
 const AUTH_FILE_MAX_BYTES = 2 * 1024 * 1024;
 const ACCOUNT_READ_TIMEOUT_MS = 30_000;
@@ -90,7 +98,6 @@ export type CodexRuntimeLease = {
 
 const deviceSessions = new Map<string, DeviceSession>();
 const deviceStarts = new Map<string, Promise<PublicSubscriptionDeviceSession>>();
-const modelLockTails = new Map<string, Promise<void>>();
 
 void sweepStaleCodexHomes();
 
@@ -513,67 +520,6 @@ export async function prepareCodexRuntime(modelId: string): Promise<CodexRuntime
   }
 }
 
-/**
- * Whether a turn holds, or waits for, this subscription model's lock right
- * now. A server-side check that needs the model *during* another turn — the
- * Decision screen runs while the asking employee's own turn waits on its tool
- * call — must not queue behind that turn: it would wait for itself.
- */
-export function subscriptionModelBusy(modelId: string): boolean {
-  return modelLockTails.has(modelId);
-}
-
-/**
- * Managed ChatGPT refresh tokens rotate. Serialize turns using the same model
- * so two copied temporary auth files can never race and invalidate each other.
- */
-export async function withSubscriptionModelLock<T>(
-  modelId: string,
-  signal: AbortSignal | undefined,
-  run: () => Promise<T>,
-  /**
-   * Told when this turn has to queue behind another one on the same AI Model
-   * (`waiting`) and when it gets the model (`done`), so a Member watching the
-   * turn sees why nothing is happening yet. Not called when the lock is free.
-   */
-  onWait?: (state: "waiting" | "done") => void,
-): Promise<T> {
-  const previous = modelLockTails.get(modelId) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const tail = previous.catch(() => undefined).then(() => current);
-  modelLockTails.set(modelId, tail);
-
-  try {
-    let waited = false;
-    if (onWait) {
-      // A lock already free settles within a few microtasks; one macrotask
-      // later, anything still pending is a real queue.
-      let settled = false;
-      void previous.then(
-        () => (settled = true),
-        () => (settled = true),
-      );
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      if (!settled && !signal?.aborted) {
-        waited = true;
-        notifyLockWait(onWait, "waiting");
-      }
-    }
-    await waitForLock(previous, signal);
-    if (waited) notifyLockWait(onWait, "done");
-    if (signal?.aborted) throw abortError();
-    return await run();
-  } finally {
-    release();
-    void tail.finally(() => {
-      if (modelLockTails.get(modelId) === tail) modelLockTails.delete(modelId);
-    });
-  }
-}
-
 async function settleDeviceSession(
   session: DeviceSession,
   status: "succeeded" | "failed",
@@ -595,12 +541,26 @@ async function settleDeviceSession(
         throw new Error("OpenAI Codex did not confirm the managed ChatGPT account.");
       }
       session.output = "Testing the ChatGPT AI Model…";
-      const verifiedModel = await verifyCodexModel(
-        session.server,
-        session.home.workspace,
-        session.expectedModel,
-      );
-      const authJson = await readManagedAuthJson(session.home.authRoot);
+      const verifiedModel =
+        session.expectedModel === "auto"
+          ? await discoverCodexDefault(session.server)
+          : session.expectedModel;
+      // Tested where its turns will run — the harness — on the new session,
+      // before anything is saved. A refresh it needs on the way is what gets
+      // saved.
+      let authJson = await readManagedAuthJson(session.home.authRoot);
+      const [{ checkHarnessModel }, { chatgptSetupFailure }] = await Promise.all([
+        import("./modelSetup.js"),
+        import("./subscriptionModelSetup.js"),
+      ]);
+      const tested = await loadSubscriptionModel(session.modelId);
+      await checkHarnessModel({ ...tested, model: verifiedModel } as AIModel, {
+        chatgpt: chatgptSession(authJson, async (refreshed) => {
+          authJson = refreshed;
+        }),
+      }).catch((error: unknown) => {
+        throw chatgptSetupFailure(error);
+      });
       const membership = await AppDataSource.getRepository(Membership).findOneBy({
         companyId: session.companyId,
         userId: session.actorUserId,
@@ -704,33 +664,6 @@ function logFailedDeviceLogin(session: DeviceSession): void {
     `[genosyn] ChatGPT sign-in failed for AI Model ${session.modelId}: ${
       session.error ?? "unknown error"
     }${detail ? ` | codex: ${detail}` : ""}`,
-  );
-}
-
-async function persistRefreshedManagedAuth(
-  modelId: string,
-  expectedCiphertext: string,
-  authJson: string,
-): Promise<void> {
-  validateManagedAuthJson(authJson);
-  const repo = AppDataSource.getRepository(AIModel);
-  const fresh = await repo.findOneBy({ id: modelId });
-  if (!fresh || fresh.provider !== "openai" || fresh.authMode !== "subscription") return;
-  const cfg = parseModelConfig(fresh.configJson);
-  if (cfg.codexAuthEncrypted !== expectedCiphertext || cfg.codexAccessTokenEncrypted) return;
-  cfg.codexAuthEncrypted = encryptSecret(authJson, subscriptionScope(modelId));
-  cfg.subscriptionCredentialKind = "chatgptSession";
-  await repo.update(
-    {
-      id: modelId,
-      provider: "openai",
-      authMode: "subscription",
-      configJson: fresh.configJson,
-    },
-    {
-      configJson: JSON.stringify(cfg),
-      connectedAt: fresh.connectedAt ?? new Date(),
-    },
   );
 }
 
@@ -870,28 +803,6 @@ async function readManagedAuthJson(root: string): Promise<string> {
   return value;
 }
 
-function validateManagedAuthJson(value: string): void {
-  if (Buffer.byteLength(value, "utf8") > AUTH_FILE_MAX_BYTES) {
-    throw new Error("OpenAI Codex authentication data is too large.");
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw new Error("OpenAI Codex authentication data is not valid JSON.");
-  }
-  const auth = asObject(parsed);
-  const tokens = asObject(auth?.tokens);
-  if (
-    auth?.auth_mode !== "chatgpt" ||
-    !nonEmptyString(tokens?.access_token) ||
-    !nonEmptyString(tokens?.id_token) ||
-    !nonEmptyString(tokens?.refresh_token)
-  ) {
-    throw new Error("OpenAI Codex did not return a complete managed ChatGPT session.");
-  }
-}
-
 /**
  * `requiresOpenaiAuth` describes the active provider, not login success, and
  * remains true for an authenticated ChatGPT account. The account discriminator
@@ -953,10 +864,6 @@ function parseModelConfig(value: string): Record<string, unknown> {
   }
 }
 
-function subscriptionScope(modelId: string): string {
-  return `model:${modelId}:openai-subscription`;
-}
-
 function publicSession(session: DeviceSession): PublicSubscriptionDeviceSession {
   return {
     id: session.id,
@@ -1001,47 +908,4 @@ async function settledOrElapsed(signal: Promise<unknown>, ms: number): Promise<v
   } finally {
     clearTimeout(timer);
   }
-}
-
-function notifyLockWait(
-  onWait: ((state: "waiting" | "done") => void) | undefined,
-  state: "waiting" | "done",
-): void {
-  try {
-    onWait?.(state);
-  } catch {
-    // An observer must never decide who holds the model.
-  }
-}
-
-async function waitForLock(previous: Promise<void>, signal?: AbortSignal): Promise<void> {
-  if (!signal) {
-    await previous;
-    return;
-  }
-  if (signal.aborted) throw abortError();
-  await new Promise<void>((resolve, reject) => {
-    const onAbort = () => {
-      cleanup();
-      reject(abortError());
-    };
-    const cleanup = () => signal.removeEventListener("abort", onAbort);
-    signal.addEventListener("abort", onAbort, { once: true });
-    previous.then(
-      () => {
-        cleanup();
-        resolve();
-      },
-      (error) => {
-        cleanup();
-        reject(error);
-      },
-    );
-  });
-}
-
-function abortError(): Error {
-  const error = new Error("The OpenAI subscription turn was aborted.");
-  error.name = "AbortError";
-  return error;
 }

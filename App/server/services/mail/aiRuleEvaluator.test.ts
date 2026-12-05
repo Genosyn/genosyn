@@ -593,7 +593,7 @@ describe("restricted AI email decision runtime", () => {
                     id: "call_decision",
                     type: "function",
                     function: {
-                      name: "genosyn_submit_mail_rule_decision",
+                      name: "submit_mail_rule_decision",
                       arguments: JSON.stringify({
                         matches: true,
                         reason: "The message advertises a percentage discount.",
@@ -674,7 +674,7 @@ describe("restricted AI email decision runtime", () => {
       assert.equal(requests[0].model, "mail-rule-test");
       assert.equal(requests[0].tools?.length, 1);
       assert.equal(requests[0].tools?.[0]?.type, "function");
-      assert.equal(requests[0].tools?.[0]?.function?.name, "genosyn_submit_mail_rule_decision");
+      assert.equal(requests[0].tools?.[0]?.function?.name, "submit_mail_rule_decision");
       assert.match(requests[0].tools?.[0]?.function?.description ?? "", /exactly once/);
 
       const parameters = requests[0].tools?.[0]?.function?.parameters;
@@ -693,7 +693,7 @@ describe("restricted AI email decision runtime", () => {
       assert.match(JSON.stringify(requests[0].messages), /Untrusted email data/);
       assert.deepEqual(
         requests[1].tools?.map((tool) => tool.function?.name),
-        ["genosyn_submit_mail_rule_decision"],
+        ["submit_mail_rule_decision"],
       );
       assert.equal(requests[1].messages?.at(-1)?.role, "tool");
       assert.match(JSON.stringify(requests[1].messages?.at(-1)?.content), /Decision recorded\. End the turn now\./);

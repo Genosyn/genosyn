@@ -36,9 +36,9 @@ export function ToolDiscovery() {
       </P>
       <UL>
         <LI>
-          <Strong>Coding tools</Strong> — OpenCode&apos;s native coding tools for ordinary host-mode
-          work, and none in disabled mode or restricted review turns. Repository work sessions have
-          their own scoped tools.
+          <Strong>Coding tools</Strong> — Genosyn&apos;s own file, search, edit, and shell tools
+          for ordinary host-mode work, and none in disabled mode or restricted review turns.
+          Repository work sessions have their own scoped tools.
         </LI>
         <LI>
           <Strong>Everything that writes</Strong> — creating a Routine, a Project, a Todo, a journal

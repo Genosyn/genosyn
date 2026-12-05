@@ -99,7 +99,7 @@ import { emitResourceChange } from "./resourceEvents.js";
  * moment the Member decides to merge them — there is nothing to transfer and
  * no second copy of the history.
  *
- * The OpenCode turn receives only the repository_* domain tools. Genosyn owns
+ * Each session turn receives only the repository_* domain tools. Genosyn owns
  * path validation, Git operations, activity, checkpointing and delivery.
  * Reading, writing and committing work even when command execution is disabled.
  * File tools reject .git segments and links that escape the worktree; repository
@@ -2274,7 +2274,7 @@ export function composeWorkSystemPrompt(
     "",
     "### Tools",
     "The `repository_*` tools are the whole of what you can reach here; anything else is refused. They act on your working copy only.",
-    "- `repository_list_files` (a tree, with `depth`), `repository_glob` (files by name pattern) and `repository_search` (a regular expression over file contents, with `path`, `glob`, `context` and `output_mode`) are how you find your way around. Independent reads and searches in one turn run at the same time, so ask for everything you need at once.",
+    "- `repository_list_files` (a tree, with `depth`), `repository_glob` (files by name pattern) and `repository_search` (a regular expression over file contents, with `path`, `glob`, `context` and `output_mode`) are how you find your way around. Independent reads and searches can all go in one reply, so ask for everything you need at once.",
     "- `repository_read_file` returns numbered lines; use `offset` and `limit` for long files and follow the trailer that says where a read stopped. File reads and directory listings also supply the applicable contributor guides from the root through that directory; read them before editing files in their scope.",
     "- `repository_edit_file` changes a file by exact replacement of text you copied from a read. It is the tool for changing anything that exists. `repository_write_file` is for creating a file, or for a deliberate rewrite of a small one. `repository_delete_file` removes one.",
     "- `repository_status` and `repository_diff` show what you have changed and not yet committed, and `repository_diff` with `committed: true` shows the whole branch. Read your own diff before you commit it.",

@@ -50,7 +50,7 @@ async function reply(params: Parameters<typeof agentRuntime.run>[0]) {
   return { finalText: "OK", steps: 2, stopReason: "end_turn" };
 }
 
-test("custom setup verifies through OpenCode with only its connection tool before activating", async (t) => {
+test("custom setup verifies through the harness with only its connection tool before activating", async (t) => {
   t.mock.method(agentRuntime, "run", async (params: Parameters<typeof agentRuntime.run>[0]) => {
     assert.deepEqual(readCustomEndpoint(params.model), {
       baseURL: setup.baseURL,
@@ -58,7 +58,7 @@ test("custom setup verifies through OpenCode with only its connection tool befor
       apiKey: setup.apiKey,
     });
     assert.equal(params.registry.resident[0].name, "connection_test");
-    assert.equal(params.nativeCoding, false);
+    assert.equal(params.registry.resolve("bash"), undefined, "no coding tools");
     assert.equal(await AppDataSource.getRepository(AIModel).count(), 0);
     return reply(params);
   });

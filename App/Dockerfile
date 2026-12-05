@@ -2,10 +2,10 @@
 # Multi-stage build for the Genosyn App (Express API + React client).
 # Client is built with Vite and served as static assets by the Express server.
 #
-# API-key and custom models use the pinned OpenCode runtime. The pinned
-# `@openai/codex` dependency contributes the official app-server for self-hosted
-# OpenAI subscription models. The remaining runtime tools are shell + git for
-# Repository work and Google Chrome for browser work.
+# API-key and custom models run in Genosyn's own harness, inside the server
+# process. The pinned `@openai/codex` dependency contributes the official
+# app-server for self-hosted OpenAI subscription models. The remaining runtime
+# tools are shell + git for Repository work and Google Chrome for browser work.
 #
 # The base is Debian, not Alpine, and that is load-bearing rather than taste.
 # Google ships Chrome for glibc only; on musl the best available browser was
@@ -126,9 +126,6 @@ RUN install -d -m 1777 /tmp/.X11-unix
 COPY App/package.json App/package-lock.json* ./
 COPY --from=deps /build/App/node_modules ./node_modules
 RUN npm prune --omit=dev --include=optional && npm cache clean --force
-# OpenCode's executable is supplied by an architecture-specific optional
-# dependency. Verify it survived pruning on both published Linux architectures.
-RUN test "$(./node_modules/.bin/opencode --version)" = "1.18.31"
 
 # Built artifacts (server + client)
 COPY --from=build /build/App/dist ./dist

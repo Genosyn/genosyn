@@ -1,4 +1,4 @@
-/** Common messages, tools, and activity callbacks shared by the OpenCode and Codex adapters. */
+/** Common messages, tools, and activity callbacks shared by Genosyn's harness and the Codex adapter. */
 
 import type { ContextUsage } from "./contextUsage.js";
 import type { ApiKeyFailover } from "./apiKeyRing.js";
@@ -71,9 +71,9 @@ export type AgentTool = ToolDef & {
    * The tool observes state and never changes it — a file read, a search, a
    * listing, a diff.
    *
-   * Exposed as an MCP annotation. Genosyn serializes its registry calls to
-   * preserve company write ordering; OpenCode owns native-tool scheduling.
-   * Unset means "assume it writes".
+   * Reported in runtime diagnostics. It does not let a call run alongside
+   * others: the harness runs a turn's calls one at a time, in order, to
+   * preserve company write ordering. Unset means "assume it writes".
    */
   readOnly?: boolean;
   /**
@@ -158,7 +158,7 @@ export type StreamCallbacks = {
   /**
    * Fired once when the AI Model refused the thinking parameters the turn
    * sent and the turn carried on without them, at the model's own default
-   * (`opencodeProxy.ts`, `codexRuntime.ts`). `level` is the thinking level
+   * (`modelProxy.ts`, `codexRuntime.ts`). `level` is the thinking level
    * that was sent, or null when only a thinking summary had been asked for.
    */
   onThinkingFallback?: (fallback: ThinkingFallback) => void;
@@ -177,7 +177,9 @@ export type StreamCallbacks = {
   onToolUse?: (name: string, input: Record<string, unknown>, callId?: string) => void;
   /**
    * What a running tool has printed so far, whole each time, when the runtime
-   * shows it: OpenCode's native `bash`. Live only; its result is what is kept.
+   * shows it. Neither the harness nor the Codex adapter does now: Genosyn's
+   * `bash` returns its output with its result. Live only; its result is what
+   * is kept.
    */
   onToolOutput?: (name: string, output: string, callId?: string) => void;
   /** Fired after a tool returns, before the result is fed back to the model. */

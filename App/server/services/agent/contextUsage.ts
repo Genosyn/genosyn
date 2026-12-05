@@ -5,8 +5,9 @@
  * billed (see {@link ../types.TurnUsage}). We never estimate it locally: a
  * custom endpoint can serve any weights, so we cannot know its tokenizer, and a
  * guessed number rendered as a percentage in front of a human is worse than no
- * number at all. OpenCode owns compaction decisions; this display uses
- * only the model service’s reported token count.
+ * number at all. The harness makes its own compaction decisions
+ * (`harness/compaction.ts`); this display uses only the model service’s
+ * reported token count.
  *
  * The denominator is `AIModel.contextWindow`, which is often unknown — many
  * OpenAI-compatible servers publish nothing, and an OpenAI subscription model

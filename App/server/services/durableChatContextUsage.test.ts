@@ -22,10 +22,11 @@ import { enqueueDurableChatTurn, executeDurableChatTurn } from "./durableChatTur
  * the persisted chat row.
  *
  * The layers above and below are unit-tested (`agent/contextUsage.test.ts`,
- * the OpenCode adapter, and `chatTurnContextUsage.test.ts`), but the wiring between
- * them is the part that compiles clean while doing nothing: the SSE payload is
- * untyped, the entity columns break no consumer, and an omitted callback is
- * legal everywhere. So this drives a real AI Model — a `custom` OpenAI-
+ * the harness's adapters in `agent/harness/adapters.test.ts`, and
+ * `chatTurnContextUsage.test.ts`), but the wiring between them is the part
+ * that compiles clean while doing nothing: the SSE payload is untyped, the
+ * entity columns break no consumer, and an omitted callback is legal
+ * everywhere. So this drives a real AI Model — a `custom` OpenAI-
  * compatible endpoint served from a local HTTP server — through the whole
  * durable turn and reads the row back.
  */

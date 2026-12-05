@@ -39,8 +39,9 @@ Object.assign(config.security, {
 });
 Object.assign(config.agent.codingTools, { enabled: false, executionMode: "disabled" });
 
-// Only the model endpoint is fake: Genosyn starts the actual pinned OpenCode runtime,
-// whose HTTP requests and MCP tool calls cross real process and network boundaries.
+// Only the model endpoint is fake: Genosyn runs its real harness, whose model
+// requests go through the per-turn model proxy and whose Genosyn tool calls go
+// to the internal MCP API, each over real loopback HTTP.
 const timeoutAttempts = new Map<string, number>();
 const concurrentModelRequests = new Set<string>();
 let releaseConcurrentModel!: () => void;
@@ -125,7 +126,7 @@ const model = http.createServer(async (req, res) => {
       if (shouldTimeout || terminalError) {
         res.writeHead(shouldTimeout ? 504 : 400, {
           "Content-Type": "application/json",
-          // Exercise runtime retries without tying the suite to OpenCode's backoff timings.
+          // Exercise the harness's retries without waiting out its backoff: it honors Retry-After.
           ...(shouldTimeout ? { "Retry-After": "0" } : {}),
         });
         res.end(

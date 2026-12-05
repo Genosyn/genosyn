@@ -44,14 +44,10 @@ import { HOLD_MARGIN_MS, holdRoutineQueue } from "./routineQueueHold.js";
  * Then the paused Runs resume first, with the time they had left and a brief
  * that says the model came back rather than that Genosyn restarted.
  *
- * And it carries a Run past a **lost runtime**: when the system ends the
- * program running its model turn — on Linux nearly always the out-of-memory
- * killer, which picks the process holding the most memory, often a turn's
- * OpenCode (`services/agent/runtimeLoss.ts`) — the work has not failed, so the
- * runner pauses it the same way (`pauseReason: "runtime"`) and the queue starts
- * it again with a new runtime. These pauses share {@link MAX_RUN_PAUSES} with
- * restarts, since either way the work was cut off mid-step: a Run that keeps
- * losing its runtime ends as an Error that says why.
+ * A Run paused with `pauseReason: "runtime"` was paused by Genosyn 1.308.1,
+ * after the system ended the separate agent process that then ran its turn. It
+ * resumes the way a restart's pause does. Turns now run in Genosyn's own
+ * process (`services/agent/harness/`), so nothing pauses for that any more.
  *
  * A pause is not a Standdown. Nobody decided the work should stop: it does not
  * count against the AI Employee, page anyone, record a verdict or spend a
@@ -60,10 +56,7 @@ import { HOLD_MARGIN_MS, holdRoutineQueue } from "./routineQueueHold.js";
  * lands while a Run is pausing wins: the Run ends interrupted.
  */
 
-/**
- * A Run that keeps being cut off — by restarts, or by the system ending its
- * runtime — ends as an Error rather than looping.
- */
+/** A Run that keeps being cut off by restarts ends as an Error rather than looping. */
 export const MAX_RUN_PAUSES = 5;
 /**
  * A Run its AI Model keeps failing — it answers a check, then fails the Run
@@ -424,10 +417,7 @@ export function isPausedRun(run: Pick<Run, "status" | "pauseCount">): boolean {
   return run.status === "queued" && (run.pauseCount ?? 0) > 0;
 }
 
-/**
- * How many of a Run's pauses cut its work off mid-step — for a restart, or
- * after the system ended its runtime: the ones {@link MAX_RUN_PAUSES} bounds.
- */
+/** How many of a Run's pauses were for a restart — the ones {@link MAX_RUN_PAUSES} bounds. */
 export function restartPauseCount(
   run: Pick<Run, "pauseCount" | "outagePauses"> & Partial<Pick<Run, "personPauses">>,
 ): number {
@@ -444,7 +434,7 @@ export function pausedForPerson(run: Pick<Run, "pauseReason">): boolean {
   return run.pauseReason === "person";
 }
 
-/** Whether a Run's latest pause followed the system ending its runtime. */
+/** Whether a Run's latest pause followed the system ending its runtime (Genosyn 1.308.1). */
 export function pausedForRuntime(run: Pick<Run, "pauseReason">): boolean {
   return run.pauseReason === "runtime";
 }

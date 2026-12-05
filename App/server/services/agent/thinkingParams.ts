@@ -4,13 +4,14 @@ import { modelThinkingProfile, type EffortModel } from "../modelEffort.js";
 /**
  * How a turn's thinking level becomes each runtime's real parameters.
  *
- * OpenCode receives them as the model's options, which its bundled AI SDK
- * providers turn into the request body — checked against a fake upstream in
- * `opencodeIntegration.test.ts`:
+ * They travel as provider options in the AI SDK's spelling, and each harness
+ * adapter (`agent/harness/`) writes them into its request body — checked
+ * against a fake upstream in `harness/adapters.test.ts`:
  *
  *   | AI Model                         | Level        | Request body                                   |
  *   | -------------------------------- | ------------ | ---------------------------------------------- |
  *   | OpenAI (Responses API)           | any          | `reasoning: { effort, summary: "auto" }`        |
+ *   |                                  | Default      | `reasoning: { effort }` at its known default   |
  *   | Claude 4.6+ (adaptive thinking)  | Off          | nothing: it does not think                     |
  *   |                                  | Low … Max    | `thinking: { type: "adaptive", display:         |
  *   |                                  |              | "summarized" }`, `output_config: { effort }`   |
@@ -18,7 +19,9 @@ import { modelThinkingProfile, type EffortModel } from "../modelEffort.js";
  *   | Older Claude (thinking budget)   | Low … Max    | `thinking: { type: "enabled", budget_tokens }` |
  *   | Custom endpoint, levels turned on| Off … High   | `reasoning_effort`                              |
  *
- * The Codex app-server takes `effort` and `summary` on `turn/start`.
+ * A ChatGPT sign-in's turn is an OpenAI one, on ChatGPT's Codex backend. The
+ * Codex app-server, which runs a subscription on an access token, takes
+ * `effort` and `summary` on `turn/start` (`codexThinking`).
  *
  * Every level that thinks also asks for the thinking to come back readable —
  * a reasoning summary on OpenAI and Codex, `display: "summarized"` on Claude,
@@ -52,9 +55,9 @@ export const THINKING_BUDGETS: Record<Exclude<ModelEffort, "none">, number> = {
   ultra: 23_552,
 };
 
-/** What OpenCode's config gets for one turn's thinking level. */
-export type OpenCodeThinking = {
-  /** Merged into the model's OpenCode options (the AI SDK provider options). */
+/** What a turn's requests carry for its thinking level, as provider options the harness adapters write (`agent/harness/`). */
+export type ThinkingRequest = {
+  /** Provider options, in the AI SDK's spelling each adapter translates to its wire format. */
   options: Record<string, unknown>;
   /** A response ceiling to use instead of the default, when thinking needs room. */
   outputLimit?: number;
@@ -75,28 +78,36 @@ export type ThinkingOptions = {
 const ADAPTIVE_THINKING = { type: "adaptive", display: "summarized" } as const;
 
 /**
- * OpenCode options for `effort` (null: the model's own default) on this AI
+ * Provider options for `effort` (null: the model's own default) on this AI
  * Model. Callers resolve the level against the model first
  * (`shared/thinkingLevels.ts`); one the model then refuses anyway is caught by
  * the model proxy, which carries the turn on at the model's default
- * (`opencodeProxy.ts`). A level for a model Genosyn cannot send one to at all
+ * (`modelProxy.ts`). A level for a model Genosyn cannot send one to at all
  * is refused here rather than dropped.
  */
-export function openCodeThinking(
+export function thinkingFor(
   model: EffortModel,
   effort: ModelEffort | null | undefined,
   options: ThinkingOptions = {},
-): OpenCodeThinking {
+): ThinkingRequest {
   const level = effort ?? null;
   const profile = modelThinkingProfile(model);
   switch (profile.wire) {
     case "openai":
+    case "codex": {
+      // Asked for nothing, a model whose default level is known is sent that
+      // level: the API's own default has moved between releases (GPT-5.1
+      // reasons at `none` unless asked), and the picker promises the level it
+      // shows as the model's default. A ChatGPT sign-in's model is sent the
+      // level Codex's own catalogue gives it, as Codex did.
+      const sent = level ?? profile.nativeDefault;
       return {
         options: {
-          ...(level ? { reasoningEffort: level } : {}),
+          ...(sent ? { reasoningEffort: sent } : {}),
           ...(level || options.summaries ? { reasoningSummary: "auto" } : {}),
         },
       };
+    }
     case "anthropic-adaptive":
       if (level === null) {
         // Asked for nothing, a model that thinks by default still thinks; it

@@ -13,11 +13,11 @@ import type { AgentProvider } from "./types.js";
  * arguments are complete, a reply once it has words. Between those a model can
  * work for minutes — thinking, or writing a tool call whose argument is a whole
  * document — and the only place that can tell that apart from a model that has
- * stopped is the stream itself. The OpenCode model proxy already sees every byte
- * of it, and the Codex app-server notifies on every item, so both feed a
- * {@link ModelTurnWatch}, which turns them into {@link ModelPulse}s for whoever
- * is watching and a {@link ModelCallDetail} for the turn's record once each
- * request ends.
+ * stopped is the stream itself. The model proxy (`modelProxy.ts`) already sees
+ * every byte of it, and the Codex app-server notifies on every item, so both
+ * feed a {@link ModelTurnWatch}, which turns them into {@link ModelPulse}s for
+ * whoever is watching and a {@link ModelCallDetail} for the turn's record once
+ * each request ends.
  *
  * It keeps counts and tool names, never words: nothing read here is stored or
  * forwarded except how much was written. The reply and the thinking keep their

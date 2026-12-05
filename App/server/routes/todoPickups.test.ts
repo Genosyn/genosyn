@@ -456,7 +456,7 @@ describe("Start now and Stop", () => {
       const seen = params as Parameters<typeof agentRuntime.run>[0] | null;
       assert.ok(seen, "the turn ran");
       assert.match(seen.system, /This is proactive preparation/);
-      assert.notEqual(seen.nativeCoding, true);
+      assert.equal(seen.registry.resolve("bash"), undefined, "no coding tools");
       assert.match(JSON.stringify(seen.messages), /can read and prepare, not act/);
     });
   });

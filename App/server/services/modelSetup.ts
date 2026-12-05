@@ -3,6 +3,7 @@ import { AppDataSource } from "../db/datasource.js";
 import { AIModel } from "../db/entities/AIModel.js";
 import { agentRuntime } from "./agent/runtime.js";
 import { residentOnlyRegistry } from "./agent/tools/toolRegistry.js";
+import type { ChatgptSession } from "./agent/chatgptSession.js";
 import {
   discoverApiModels,
   modelSetupFailure,
@@ -23,51 +24,76 @@ import {
 import { pruneKeyHealth } from "./modelKeyHealth.js";
 
 /**
- * Exercise the same OpenCode runtime as employee Runs using one harmless tool.
+ * Exercise the same harness as employee Runs using one harmless tool.
  * A test is not work: it takes no turn in the AI Model's key pool and counts
  * no session on a key, so it starts on the first key that isn't resting.
+ * `chatgpt` tests a ChatGPT sign-in before it is saved, in place of the one
+ * the AI Model holds.
  */
-export async function verifyOpenCodeModel(model: AIModel): Promise<void> {
-  let verified = false;
+export async function verifyHarnessModel(
+  model: AIModel,
+  options: { chatgpt?: ChatgptSession } = {},
+): Promise<void> {
   try {
-    await agentRuntime.run({
-      model,
-      keySession: false,
-      system:
-        "This is a connection test. Call connection_test exactly once with ok set to true. Do not do anything else.",
-      messages: [{ role: "user", content: [{ type: "text", text: "Test the connection now." }] }],
-      registry: residentOnlyRegistry([
-        {
-          name: "connection_test",
-          description:
-            "Confirm this AI Model can answer and use AI Employee tools. This tool has no side effects.",
-          inputSchema: {
-            type: "object",
-            properties: { ok: { type: "boolean" } },
-            required: ["ok"],
-            additionalProperties: false,
-          },
-          readOnly: true,
-          run: async (input) => {
-            verified = input.ok === true;
-            return {
-              content: verified ? "Connection verified. Reply OK and finish." : "Expected ok=true.",
-              isError: !verified,
-            };
-          },
-        },
-      ]),
-      nativeCoding: false,
-      signal: AbortSignal.timeout(120_000),
-      maxSteps: 2,
-    });
-    if (!verified) {
-      throw new ModelSetupError(
-        "The AI Model responded but did not complete the tool-use test. Choose another model or try again.",
-      );
-    }
+    await checkHarnessModel(model, options);
   } catch (error) {
     throw modelSetupFailure(error);
+  }
+}
+
+/**
+ * {@link verifyHarnessModel}'s test turn with its failure left as it came, for
+ * a caller that reads what the provider said — the check that asks an
+ * unavailable sign-in whether it answers again (`modelAvailabilityProbe.ts`).
+ */
+export async function checkHarnessModel(
+  model: AIModel,
+  options: { chatgpt?: ChatgptSession } = {},
+): Promise<void> {
+  let verified = false;
+  const signal = AbortSignal.timeout(120_000);
+  const result = await agentRuntime.run({
+    model,
+    keySession: false,
+    chatgpt: options.chatgpt,
+    system:
+      "This is a connection test. Call connection_test exactly once with ok set to true. Do not do anything else.",
+    messages: [{ role: "user", content: [{ type: "text", text: "Test the connection now." }] }],
+    registry: residentOnlyRegistry([
+      {
+        name: "connection_test",
+        description:
+          "Confirm this AI Model can answer and use AI Employee tools. This tool has no side effects.",
+        inputSchema: {
+          type: "object",
+          properties: { ok: { type: "boolean" } },
+          required: ["ok"],
+          additionalProperties: false,
+        },
+        readOnly: true,
+        run: async (input) => {
+          verified = input.ok === true;
+          return {
+            content: verified ? "Connection verified. Reply OK and finish." : "Expected ok=true.",
+            isError: !verified,
+          };
+        },
+      },
+    ]),
+    signal,
+    maxSteps: 2,
+  });
+  if (!verified) {
+    // A turn out of time stops rather than fails; it is no answer, not a wrong one.
+    if (result.stopReason === "aborted" && signal.aborted) {
+      throw new ModelSetupError(
+        "The AI Model did not finish the connection test within two minutes. Please try again.",
+        504,
+      );
+    }
+    throw new ModelSetupError(
+      "The AI Model responded but did not complete the tool-use test. Choose another model or try again.",
+    );
   }
 }
 
@@ -126,7 +152,7 @@ export async function connectApiModel(options: {
     connectedAt: null,
   });
   model.configJson = writeApiKeys("{}", [newStoredApiKey(options.apiKey, options.companyId)]);
-  await verifyOpenCodeModel(model);
+  await verifyHarnessModel(model);
   model.connectedAt = new Date();
   // Nothing is saved or attached before a real model reply succeeds.
   return saveNewModel(model, options.attachTo ?? []);
@@ -144,7 +170,7 @@ export async function replaceApiKey(
 ): Promise<AIModel> {
   const { configJson, key } = configWithApiKey(model.configJson, apiKey, companyId);
   const candidate = Object.assign(new AIModel(), model, { configJson });
-  await verifyOpenCodeModel(withOnlyKey(candidate, key));
+  await verifyHarnessModel(withOnlyKey(candidate, key));
   candidate.connectedAt = new Date();
   const saved = await saveVerifiedModel(model, candidate);
   await pruneKeyHealth(saved);
@@ -193,7 +219,7 @@ export async function verifyModelEdit(model: AIModel, modelId: string): Promise<
     );
   }
   if (!isModelConnected(model) || model.authMode === "subscription") return;
-  await verifyOpenCodeModel(Object.assign(new AIModel(), model, { model: modelId }));
+  await verifyHarnessModel(Object.assign(new AIModel(), model, { model: modelId }));
 }
 
 export async function saveVerifiedModel(
@@ -263,7 +289,7 @@ export async function editApiModel(
     tested = withOnlyKey(candidate, edited.key);
   }
   if (isModelConnected(candidate)) {
-    await verifyOpenCodeModel(tested);
+    await verifyHarnessModel(tested);
     candidate.connectedAt = new Date();
   }
   const saved = await saveVerifiedModel(previous, candidate, {

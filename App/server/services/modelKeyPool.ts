@@ -4,7 +4,7 @@
  * An Anthropic or OpenAI AI Model's API keys are one pool of equals: there is
  * no primary and no backup. Every session that runs on the model opens on the
  * key whose turn it is and keeps that key until it ends (`agent/apiKeyRing.ts`)
- * — a session being one OpenCode session against the per-turn model proxy: a
+ * — a session being one harness turn against the per-turn model proxy: a
  * chat reply, a Routine Run's work or a Check fix, a Repository work-session
  * turn, a delegated copy, a restricted turn such as grading. A meeting's
  * transcription takes a turn the same way. A connection test does not: it

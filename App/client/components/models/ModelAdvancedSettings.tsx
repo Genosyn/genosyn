@@ -40,8 +40,9 @@ type Props = {
  *     across), its model, context window, concurrent Runs, thinking level;
  *   - a custom endpoint: the endpoint (server, model it serves, key), context
  *     window, concurrent Runs, and whether it offers thinking levels;
- *   - a ChatGPT sign-in: the sign-in, its model and thinking level — Codex
- *     manages its context and Runs, so it has neither control;
+ *   - a ChatGPT sign-in: the sign-in, its model and thinking level — its
+ *     context window is ChatGPT's own and it runs one turn at a time, so it
+ *     has neither control;
  *   - a model still waiting to connect: changing its service or model, for an
  *     owner who picked the wrong one. Finishing the connection stays on the
  *     card, where it is the next thing to do.

@@ -165,7 +165,7 @@ describe("how each kind of AI Model thinks", () => {
     );
   });
 
-  test("OpenAI models through OpenCode run at medium by themselves; GPT-6 Astra's is unknown", () => {
+  test("OpenAI API-key models default to medium; GPT-6 Astra's default is unknown", () => {
     assert.equal(modelThinkingProfile({ provider: "openai", model: "gpt-5.5" }).nativeDefault, "medium");
     assert.equal(modelThinkingProfile({ provider: "openai", model: "o3" }).nativeDefault, "medium");
     assert.equal(

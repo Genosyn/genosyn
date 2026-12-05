@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import { setTimeout as sleep } from "node:timers/promises";
-import { SELF_HOSTED_RESPONSE_WAIT_MS, type OpenCodeModel } from "./opencodeConfig.js";
+import { SELF_HOSTED_RESPONSE_WAIT_MS, type TurnModel } from "./modelConfig.js";
+import { ChatgptSignInError, type ChatgptAuthorization } from "./chatgptSession.js";
 import {
   classifyKeyRefusal,
   surfacedRefusal,
@@ -28,10 +29,10 @@ const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
 
 /**
  * How long one forwarded request waits for a self-hosted model server that has
- * stopped answering. OpenCode abandons a request that has no response headers
- * after SELF_HOSTED_RESPONSE_WAIT_MS, so the wait ends first, with a 503 asking
- * for an immediate retry; the retry waits again. With OpenCode's five retries,
- * a work turn rides out an outage of about 25 minutes.
+ * stopped answering. The wait ends with a 503 asking for an immediate retry,
+ * which the harness makes (`MAX_RETRIES` in `harness/turn.ts`), and the retry
+ * waits again. With the harness's five retries, a work turn rides out an
+ * outage of about 25 minutes.
  */
 export const OUTAGE_HOLD_MS = 4 * 60_000;
 /** How often a held request asks whether the server answers again. */
@@ -106,14 +107,12 @@ function withModel(body: Buffer<ArrayBuffer>, id: string): Buffer<ArrayBuffer> {
 
 /**
  * A Claude request that ends on the user's turn, or null when it already does.
- * On a turn's last allowed step OpenCode appends its "maximum steps reached"
- * instruction as an assistant message, which Claude reads as a prefill to
- * continue. Claude Opus 4.6, Sonnet 4.6 and every later model reject a prefill
- * with a 400, so each turn that reached its step limit failed on them — the
- * connection test, which allows two steps, on every connect. A text-only
- * trailing assistant message is sent as a user message instead, which every
- * Claude model accepts. One with tool calls is left alone: only an assistant
- * may make those.
+ * Claude Opus 4.6, Sonnet 4.6 and every later model reject a request that ends
+ * on an assistant message — a prefill — with a 400. The harness ends every
+ * request on a user message, tool results included; this guard covers one
+ * that would not. A text-only trailing assistant message is sent as a user
+ * message instead, which every Claude model accepts. One with tool calls is
+ * left alone: only an assistant may make those.
  */
 export function endOnUserTurn(request: Record<string, unknown>): Record<string, unknown> | null {
   const messages = request.messages;
@@ -139,7 +138,7 @@ export function endOnUserTurn(request: Record<string, unknown>): Record<string, 
  *   - a custom endpoint: `reasoning_effort`.
  */
 export function withoutThinking(
-  provider: OpenCodeModel["provider"],
+  provider: TurnModel["provider"],
   request: Record<string, unknown>,
 ): Record<string, unknown> | null {
   const next: Record<string, unknown> = { ...request };
@@ -187,6 +186,27 @@ export function withoutThinking(
 }
 
 /**
+ * A Responses API request as ChatGPT's Codex backend takes it: nothing stored
+ * and always streamed, with no reply ceiling (it refuses `max_output_tokens`),
+ * the reasoning handed back encrypted so the next request can carry it, and a
+ * prompt-cache key that keeps one turn's requests on the same cache.
+ */
+export function forChatgptBackend(
+  request: Record<string, unknown>,
+  cacheKey: string,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...request, store: false, stream: true };
+  delete next.max_output_tokens;
+  const include = Array.isArray(next.include)
+    ? next.include.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  if (!include.includes("reasoning.encrypted_content")) include.push("reasoning.encrypted_content");
+  next.include = include;
+  if (typeof next.prompt_cache_key !== "string") next.prompt_cache_key = cacheKey;
+  return next;
+}
+
+/**
  * Whether a provider's error is about the thinking parameters: a 400 or 422
  * that names them. An older or self-hosted model refuses a reasoning effort
  * it does not take, a Claude model refuses a thinking mode it does not have,
@@ -196,7 +216,7 @@ export function withoutThinking(
  * it did.
  */
 export function refusesThinking(
-  provider: OpenCodeModel["provider"],
+  provider: TurnModel["provider"],
   status: number,
   body: string,
 ): boolean {
@@ -306,7 +326,7 @@ function readHeaders(headers: Headers): Headers {
   return kept;
 }
 
-/** The headers of a provider's answer that OpenCode is told about. */
+/** The headers of a provider's answer that the harness is told about. */
 function forwardedHeaders(headers: Headers): Record<string, string> {
   const forwarded: Record<string, string> = {
     "Content-Type": headers.get("content-type") ?? "application/json",
@@ -319,14 +339,15 @@ function forwardedHeaders(headers: Headers): Record<string, string> {
 }
 
 /**
- * Forward provider wire traffic without exposing the real API key to native
- * coding commands. OpenCode still owns the provider SDK and complete model
- * loop; this endpoint only authenticates and forwards bytes for one turn.
+ * Forward one turn's provider wire traffic. Genosyn's harness
+ * (`harness/turn.ts`) builds each request and runs the model loop; this
+ * endpoint authenticates its requests with a per-turn token and forwards the
+ * bytes with the real key, so no request the harness builds carries one.
  *
  * An API-key AI Model's requests go out on its key ring — one session, on the
  * key whose turn it was: a key the provider refuses — invalid, forbidden, out
  * of credit, rate-limited — hands the same request to the next key before
- * anything reaches OpenCode, and the session carries on there (see
+ * anything reaches the harness, and the session carries on there (see
  * `sendOnKeyRing`). `onKeyFailover` hears each such move once per key and
  * turn, by preview; every key is redacted from what the provider says back.
  *
@@ -340,6 +361,12 @@ function forwardedHeaders(headers: Headers): Record<string, string> {
  *
  * A Claude request that would end on an assistant message is sent ending on
  * the user's turn instead (see `endOnUserTurn`).
+ *
+ * A subscription AI Model's requests go to ChatGPT's Codex backend on its
+ * ChatGPT sign-in (`model.chatgpt`, `chatgptSession.ts`): each carries the
+ * session's access token and account, refreshed when it is about to expire,
+ * and one the backend refuses is refreshed once and sent again. The request is
+ * reshaped the way that backend takes it (see `forChatgptBackend`).
  *
  * Every answer from the AI Model's service is classified as it passes
  * (`modelOutage.ts`) and reported through `onUpstream`: the model answered, it
@@ -358,10 +385,10 @@ function forwardedHeaders(headers: Headers): Record<string, string> {
  *
  * Every byte of an answer also passes `modelWatch` (`modelStream.ts`), which is
  * how a turn can say what the AI Model is doing between the finished pieces
- * OpenCode reports. It reads counts and tool names, and keeps no words.
+ * the harness reports. It reads counts and tool names, and keeps no words.
  */
-export async function serveOpenCodeModel(
-  model: OpenCodeModel,
+export async function serveModelProxy(
+  model: TurnModel,
   signal?: AbortSignal,
   options: {
     holdOutages?: boolean;
@@ -380,7 +407,7 @@ export async function serveOpenCodeModel(
     responseWaitMs?: number;
   } = {},
 ): Promise<{
-  model: OpenCodeModel;
+  model: TurnModel;
   /** The unavailability the service's latest answer showed, if it was one. */
   lastUnavailability(): ModelUnavailability | null;
   close(): Promise<void>;
@@ -389,8 +416,11 @@ export async function serveOpenCodeModel(
   const expected = Buffer.from(token);
   const controllers = new Set<AbortController>();
   const holdOutages = options.holdOutages === true && model.provider === "custom";
-  // OpenCode sends one model request at a time, and a held request is retried
-  // as a new one, so the outage is tracked across requests.
+  const chatgpt = model.chatgpt;
+  // One turn is one ChatGPT session: its requests share an id and a prompt cache.
+  const chatgptSessionId = chatgpt ? randomUUID() : null;
+  // The harness sends one model request at a time, and a held request is
+  // retried as a new one, so the outage is tracked across requests.
   let outageSince: number | null = null;
   let last: UpstreamOutcome | null = null;
   const report = (outcome: UpstreamOutcome) => {
@@ -487,6 +517,12 @@ export async function serveOpenCodeModel(
         return;
       }
       const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (chatgpt && chatgptSessionId) {
+        headers.Accept = "text/event-stream";
+        headers.originator = "genosyn";
+        headers.session_id = chatgptSessionId;
+        headers["User-Agent"] = `genosyn/${process.env.APP_VERSION || "dev"}`;
+      }
       if (model.provider === "anthropic") {
         headers["anthropic-version"] =
           typeof req.headers["anthropic-version"] === "string"
@@ -496,19 +532,28 @@ export async function serveOpenCodeModel(
           headers["anthropic-beta"] = req.headers["anthropic-beta"];
       }
       watched = options.modelWatch?.begin();
+      // The ChatGPT sign-in's token and account the next request goes out with.
+      let signedIn: ChatgptAuthorization | null = null;
       const withKey = (apiKey: string): Record<string, string> =>
         model.provider === "anthropic"
           ? { ...headers, "x-api-key": apiKey }
           : apiKey
-            ? { ...headers, Authorization: `Bearer ${apiKey}` }
+            ? {
+                ...headers,
+                Authorization: `Bearer ${apiKey}`,
+                ...(signedIn?.accountId ? { "ChatGPT-Account-Id": signedIn.accountId } : {}),
+              }
             : headers;
       const userTurn = model.provider === "anthropic" ? endOnUserTurn(request) : null;
-      const shaped = userTurn ?? request;
+      const shaped =
+        chatgpt && chatgptSessionId
+          ? forChatgptBackend(userTurn ?? request, chatgptSessionId)
+          : (userTurn ?? request);
       // Once the AI Model refused the turn's thinking parameters, the rest of
       // the session goes without them.
       const unthought = thinkingRefused ? withoutThinking(model.provider, shaped) : null;
       const sent =
-        userTurn || unthought ? Buffer.from(JSON.stringify(unthought ?? shaped)) : body;
+        userTurn || unthought || chatgpt ? Buffer.from(JSON.stringify(unthought ?? shaped)) : body;
       let outgoing = servedId ? withModel(sent, servedId) : sent;
       const post = (apiKey: string) => {
         const init = {
@@ -522,8 +567,9 @@ export async function serveOpenCodeModel(
         return fetch(`${upstreamBase}${endpoint}`, init);
       };
       // A request refused for its thinking parameters goes out once more
-      // without them, before any reply reaches OpenCode, and the turn carries
-      // on at the model's own default (`withoutThinking`, `refusesThinking`).
+      // without them, before any reply reaches the harness, and the turn
+      // carries on at the model's own default (`withoutThinking`,
+      // `refusesThinking`).
       const send = async (apiKey = model.apiKey): Promise<Response> => {
         const response = await post(apiKey);
         if (thinkingRefused || (response.status !== 400 && response.status !== 422)) return response;
@@ -550,6 +596,27 @@ export async function serveOpenCodeModel(
         options.onThinkingRefused?.({ status: response.status });
         return post(apiKey);
       };
+      // A ChatGPT sign-in's request goes out on the session's current token.
+      // One the backend refuses is refreshed once and the request sent again;
+      // a sign-in OpenAI will no longer refresh answers as a refused key would.
+      const sendSignedIn = async (): Promise<Response> => {
+        const session = chatgpt!;
+        try {
+          signedIn = await session.authorize();
+          const response = await send(signedIn.accessToken);
+          if (response.status !== 401) return response;
+          await response.body?.cancel().catch(() => {});
+          if (!(await session.renew(signedIn.accessToken))) throw new ChatgptSignInError();
+          signedIn = await session.authorize();
+          return await send(signedIn.accessToken);
+        } catch (error) {
+          if (!(error instanceof ChatgptSignInError)) throw error;
+          return new Response(
+            JSON.stringify({ error: { type: "chatgpt_sign_in_expired", message: error.message } }),
+            { status: 401, headers: { "Content-Type": "application/json" } },
+          );
+        }
+      };
       let response: Response | null;
       if (model.keys) {
         const ring = model.keys;
@@ -572,9 +639,10 @@ export async function serveOpenCodeModel(
             reportResponse(outcome.status, outcome.body, outcome.headers);
           }
           // Every key refused, or the service answering with an error: either
-          // way OpenCode gets the provider's own answer. It keeps an error's
-          // body to report what the provider said, and a provider may quote the
-          // key it was sent. Every key stays in Genosyn.
+          // way the harness gets the provider's own answer. It keeps an error's
+          // body to report what the provider said (`providerErrorDetail`), and
+          // a provider may quote the key it was sent, so every key is redacted
+          // from it first.
           watched?.end({ answered: false });
           res
             .writeHead(outcome.status, forwardedHeaders(outcome.headers))
@@ -603,7 +671,9 @@ export async function serveOpenCodeModel(
                 options.onOutage?.({ state: "waiting", waitedMs: 0 });
               },
             })
-          : await send();
+          : chatgpt
+            ? await sendSignedIn()
+            : await send();
         if (!response) {
           // Held for minutes while its model list failed too: down, beyond doubt.
           report({
@@ -638,16 +708,22 @@ export async function serveOpenCodeModel(
       const responseHeaders = forwardedHeaders(response.headers);
       if (response.status >= 400) {
         // An error's body is small; read it to tell an outage from a refusal.
-        // OpenCode keeps an error's body to report what the provider said, and
-        // a provider may quote the key it was sent. The key stays in Genosyn.
-        // A self-hosted server's placeholder such as "EMPTY" is no secret, and
-        // replacing it everywhere would garble what the server said.
+        // The harness keeps an error's body to report what the provider said,
+        // and a provider may quote the key it was sent, so the key is redacted
+        // first. A self-hosted server's placeholder such as "EMPTY" is no
+        // secret, and replacing it everywhere would garble what the server said.
         const text = await response.text();
         if (!model.keys) reportResponse(response.status, text, response.headers);
         watched?.end({ answered: false });
         res
           .writeHead(response.status, responseHeaders)
-          .end(model.apiKey.length >= 8 ? text.split(model.apiKey).join("[redacted]") : text);
+          .end(
+            chatgpt
+              ? chatgpt.redact(text)
+              : model.apiKey.length >= 8
+                ? text.split(model.apiKey).join("[redacted]")
+                : text,
+          );
         return;
       }
       // A streamed answer is only an answer once it ends cleanly: Anthropic

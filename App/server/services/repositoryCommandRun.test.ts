@@ -416,7 +416,7 @@ describe("refusing one", () => {
   });
 });
 
-describe("host commands used by OpenCode work sessions", () => {
+describe("host commands used by Repository work sessions", () => {
   beforeEach(() => {
     mutableCodingConfig.enabled = true;
     mutableCodingConfig.executionMode = "host";
