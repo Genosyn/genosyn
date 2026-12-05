@@ -22,7 +22,11 @@ import type { AIModel } from "../db/entities/AIModel.js";
  * How a level reaches the model:
  *
  *   - `openai`                `reasoning.effort` on the Responses API;
- *   - `codex`                 the Codex app-server's per-turn `effort`;
+ *   - `codex`                 a ChatGPT subscription's level, as Codex's
+ *                             catalogue lists it: `reasoning.effort` on
+ *                             ChatGPT's Codex backend from the harness, or the
+ *                             Codex app-server's per-turn `effort` for an
+ *                             access token;
  *   - `anthropic-adaptive`    adaptive thinking plus `output_config.effort`;
  *   - `anthropic-effort-budget` `output_config.effort` plus a thinking budget
  *                             (Claude Opus 4.5, from before adaptive thinking);

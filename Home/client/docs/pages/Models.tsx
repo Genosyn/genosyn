@@ -235,7 +235,8 @@ export function Models() {
         </LI>
         <LI>
           A ChatGPT sign-in: the <Strong>ChatGPT sign-in</Strong> and its <Strong>Model</Strong>.
-          Codex manages its context and Runs.
+          Its context window is the one ChatGPT gives the model, and it runs one turn at a time,
+          so neither setting appears.
         </LI>
         <LI>
           Last, on an employee&apos;s page, <Strong>Detach from</Strong> the employee; in Settings →
@@ -330,10 +331,11 @@ export function Models() {
 
       <H2 id="supported-providers">Provider kinds</H2>
       <P>
-        Three provider kinds cover every setup. API-key and custom-endpoint models run in
-        Genosyn&apos;s own harness, inside the App&apos;s server process; there is no separate
-        runtime to start. The harness gives the selected model its company context and granted
-        tools. OpenAI subscription models use OpenAI&apos;s official Codex app-server.
+        Three provider kinds cover every setup, and every AI Model runs in Genosyn&apos;s own
+        harness, inside the App&apos;s server process; there is no separate runtime to start. The
+        harness gives the selected model its company context and granted tools. The one exception
+        is an OpenAI subscription on a Business or Enterprise access token, which runs through
+        OpenAI&apos;s official Codex app-server.
       </P>
 
       <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -387,9 +389,10 @@ export function Models() {
         </LI>
         <LI>
           <Strong>OpenAI subscription.</Strong> Complete ChatGPT device sign-in or paste a Codex
-          access token from an eligible Business or Enterprise workspace. Genosyn runs this model
-          through the pinned <Code>@openai/codex</Code> app-server. It works in the default host
-          execution mode and with command execution disabled.
+          access token from an eligible Business or Enterprise workspace. A device sign-in runs in
+          Genosyn&apos;s harness on ChatGPT&apos;s Codex backend; an access token runs through the
+          pinned <Code>@openai/codex</Code> app-server. Both work in the default host execution
+          mode and with command execution disabled.
         </LI>
         <LI>
           <Strong>Custom.</Strong> Paste a base URL and a model id, plus an optional API key if your
@@ -472,6 +475,16 @@ export function Models() {
         </ExtLink>
         .
       </P>
+      <P>
+        After a device sign-in, Genosyn&apos;s harness sends the model&apos;s requests to
+        ChatGPT&apos;s Codex backend — the service the Codex app uses — with the sign-in&apos;s
+        tokens, refreshes them before they expire, and saves the refreshed sign-in at once. That
+        backend is not a public API: OpenAI may change it, and a change can stop these models until
+        Genosyn is updated. If ChatGPT ends the sign-in, the model asks you to sign in with ChatGPT
+        again. When the plan reaches its usage limit, the model is{" "}
+        <a href="#unavailable">unavailable</a> until the limit resets, and its Routines wait for
+        it. An access-token model runs through the official Codex app-server instead.
+      </P>
       <Callout kind="info" title="Host coding is the default">
         <Code>config.agent.codingTools.executionMode</Code> ships as <Code>host</Code>. Coding
         commands run directly on the host with the App process user&apos;s filesystem and network
@@ -502,10 +515,11 @@ export function Models() {
         API keys (every key in a model&apos;s pool), endpoints, and OpenAI subscription credentials are
         AES-256-GCM encrypted in the database. Genosyn keeps the selected model&apos;s API keys in
         a per-turn model-request proxy and gives its harness only a disposable token for it.
-        Managed Codex authentication requires file-backed state,
-        so a subscription login or Run gets a new locked temporary <Code>CODEX_HOME</Code>; Genosyn
-        materializes the credential there, never in the employee workspace, and removes the
-        directory afterward. The app-server itself gets a separate empty scratch directory. This is
+        Managed Codex authentication requires file-backed state, so a ChatGPT device sign-in, a
+        lookup of a workspace&apos;s default model, and an access-token Run each get a new locked
+        temporary <Code>CODEX_HOME</Code>; Genosyn materializes the credential there, never in the
+        employee workspace, and removes the directory afterward. A signed-in model&apos;s own turns
+        keep its session in memory and never write it to disk. The app-server itself gets a separate empty scratch directory. This is
         credential lifecycle management; default host execution does not isolate processes from one
         another. Cleanup retries, and startup removes stale Genosyn Codex directories left by a
         prior crash. A model&apos;s credentials belong to the company and live on its one row:
@@ -516,14 +530,15 @@ export function Models() {
       <H2 id="context-window">Context window</H2>
       <P>
         Every turn includes the employee&apos;s Soul, Skills, and tools, and tool results add more
-        history as work progresses. For API-key and custom models, Genosyn&apos;s harness manages
-        the context against the model&apos;s known context window. It cuts a long tool result to
+        history as work progresses. Genosyn&apos;s harness manages the context against the
+        model&apos;s known context window. It cuts a long tool result to
         fit the window. When a turn&apos;s prompt reaches 80% of the window, it first empties old
         tool results, keeping the four most recent; if the prompt is still above 70%, it asks the
         model to summarize the turn so far and continues from the original request plus that
         summary. A Claude turn that has been thinking goes straight to the summary, since Claude
-        refuses earlier thinking once a message before it has changed. The Codex app-server
-        manages context for subscription models.
+        refuses earlier thinking once a message before it has changed. A ChatGPT sign-in&apos;s
+        window is the one ChatGPT gives the model; the Codex app-server manages context for an
+        access-token model.
       </P>
       <P>
         When the harness summarizes a long turn, the employee&apos;s whole system prompt — its
@@ -699,8 +714,8 @@ export function Models() {
 
       <H2 id="built-in-tools">Built-in agent tools</H2>
       <P>
-        API-key and custom-endpoint models run in Genosyn&apos;s own harness, which runs the tools
-        the model calls one at a time; an OpenAI subscription model runs through the official Codex
+        Every AI Model runs in Genosyn&apos;s own harness, which runs the tools the model calls one
+        at a time; an OpenAI subscription on an access token runs through the official Codex
         app-server. Both receive the same granted product and built-in
         browser <Strong>catalogue</Strong>. Subscription turns omit parallel delegation because they
         serialize on the model&apos;s credential-refresh lock. The installation mode controls coding
@@ -713,7 +728,7 @@ export function Models() {
           <Strong>Coding tools.</Strong> Ordinary employee work uses Genosyn&apos;s own file,
           search, edit, and shell tools in the default host mode: <Code>bash</Code>,{" "}
           <Code>read_file</Code>, <Code>write_file</Code>, <Code>edit_file</Code>,{" "}
-          <Code>list_dir</Code>, <Code>glob</Code> and <Code>grep</Code>. Subscription models use
+          <Code>list_dir</Code>, <Code>glob</Code> and <Code>grep</Code>. Access-token models use
           the same tools through Codex. Host commands execute with the App process
           user&apos;s authority. Disabled mode omits coding entirely. Restricted review turns omit
           coding, and Repository work sessions use only their scoped
@@ -824,8 +839,8 @@ export function Models() {
           available where the model has <Code>none</Code>.
         </LI>
         <LI>
-          <Strong>ChatGPT sign-ins</Strong> — the Codex runtime&apos;s per-turn effort, from the
-          levels the pinned Codex release lists for the model, Ultra included.
+          <Strong>ChatGPT sign-ins</Strong> — their reasoning effort, from the levels the pinned
+          Codex release lists for the model, Ultra included.
         </LI>
         <LI>
           <Strong>Custom endpoints</Strong> — none until an owner turns{" "}
@@ -858,12 +873,12 @@ export function Models() {
 
       <H3 id="model-errors">When a chat or Run reports a model error</H3>
       <P>
-        For API-key and custom models, Genosyn&apos;s harness retries a temporary model failure — a
-        rate limit, a server error, an overload, a dropped connection — up to five times, with
-        growing waits or the wait the provider asks for, at most 30 seconds each; a key the
-        provider refuses first moves the request to the next of the model&apos;s{" "}
-        <a href="#api-keys">API keys</a>. The Codex
-        app-server manages subscription retries. Genosyn keeps the same Run while the runtime
+        Genosyn&apos;s harness retries a temporary model failure — a rate limit, a server error,
+        an overload, a dropped connection — up to five times, with growing waits or the wait the
+        provider asks for, at most 30 seconds each; a key the provider refuses first moves the
+        request to the next of the model&apos;s <a href="#api-keys">API keys</a>. A ChatGPT
+        plan&apos;s usage limit is not retried: it lasts until the plan resets. The Codex
+        app-server manages an access-token model&apos;s retries. Genosyn keeps the same Run while the runtime
         retries; cancelling work or reaching the Run deadline stops it. Retries appear in the Run
         log. If the runtime cannot complete a model request, the Run ends with{" "}
         <Strong>Error</Strong> — unless the model is <a href="#unavailable">unavailable</a>, when

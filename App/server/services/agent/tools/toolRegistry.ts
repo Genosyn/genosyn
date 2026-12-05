@@ -28,21 +28,22 @@ import type { AgentTool, ToolDeferralInfo } from "../types.js";
  * ## One registry for either runtime
  *
  * The registry is assembled once per turn, then shared with Genosyn's harness
- * (`harness/turn.ts`) or the Codex subscription adapter. Discovery does not
- * mutate the resident set or widen the callable catalogue; live Grants still
- * apply.
+ * (`harness/turn.ts`), which runs every AI Model, or with the Codex adapter
+ * for a subscription on a Business or Enterprise access token. Discovery does
+ * not mutate the resident set or widen the callable catalogue; live Grants
+ * still apply.
  */
 
 export type ToolVisibility = "resident" | "deferred" | "alias";
 
 /**
- * OpenCode, which ran API-key and custom AI Models before Genosyn's harness,
- * showed every Genosyn tool to the model as `genosyn_<name>` (its MCP server
- * name joined to the tool name), and models copied what they saw into
- * `call_tool`'s `name` and into a delegated worker's `requiredTools`. The
- * prefixed form still names the same tool, so anything written with it keeps
- * working. No tool's own name begins with the prefix: no company MCP server
- * may be named `genosyn` (`mcpSources.ts`).
+ * The external agent runtime that ran API-key and custom AI Models before
+ * Genosyn's harness showed every Genosyn tool to the model as
+ * `genosyn_<name>` (its MCP server name joined to the tool name), and models
+ * copied what they saw into `call_tool`'s `name` and into a delegated
+ * worker's `requiredTools`. The prefixed form still names the same tool, so
+ * anything written with it keeps working. No tool's own name begins with the
+ * prefix: no company MCP server may be named `genosyn` (`mcpSources.ts`).
  */
 const LEGACY_TOOL_PREFIX = "genosyn_";
 

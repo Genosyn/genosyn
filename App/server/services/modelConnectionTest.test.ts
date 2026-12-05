@@ -274,6 +274,61 @@ describe("testing a ChatGPT sign-in", () => {
     assert.deepEqual(await fs.readdir(tempRoot), []);
   });
 
+  /** A ChatGPT sign-in as the device flow leaves it: a managed session, not an access token. */
+  async function signedIn(model: string): Promise<AIModel> {
+    const row = await insertEmployeeModel({
+      employeeId: employee.id,
+      provider: "openai",
+      model,
+      authMode: "subscription",
+      isActive: true,
+      configJson: "{}",
+      connectedAt: CONNECTED_AT,
+    });
+    const session = {
+      auth_mode: "chatgpt",
+      tokens: { id_token: "fixture-id", access_token: "fixture-access", refresh_token: "fixture-refresh" },
+    };
+    await AppDataSource.getRepository(AIModel).update(
+      { id: row.id },
+      {
+        configJson: JSON.stringify({
+          codexAuthEncrypted: encryptSecret(JSON.stringify(session), `model:${row.id}:openai-subscription`),
+          subscriptionCredentialKind: "chatgptSession",
+        }),
+      },
+    );
+    return saved(row.id);
+  }
+
+  test("a ChatGPT sign-in answers in the harness; one left on the default is tested on today's", async (t) => {
+    const started: string[] = [];
+    t.mock.method(
+      CodexAppServer,
+      "start",
+      async (options: Parameters<typeof CodexAppServer.start>[0]) => {
+        started.push(options.cwd);
+        return fakeCodexVerification(options.cwd, { model: "gpt-workspace-default" });
+      },
+    );
+    const calls = answers(t);
+    const chosen = await signedIn("gpt-chosen");
+    assert.deepEqual(await testModelConnection(chosen, clock(10, 510)), { elapsedMs: 500 });
+    assert.equal(started.length, 0, "a chosen model is tested without Codex");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].model.id, chosen.id);
+    assert.equal(calls[0].model.model, "gpt-chosen");
+    assert.equal(calls[0].keySession, false);
+    assert.deepEqual(await saved(chosen.id), chosen);
+
+    const onDefault = await signedIn("auto");
+    await testModelConnection(onDefault);
+    assert.equal(started.length, 1, "Codex only names the workspace's default");
+    assert.equal(calls[1].model.model, "gpt-workspace-default");
+    assert.equal((await saved(onDefault.id)).model, "auto", "the test does not pin today's default");
+    assert.deepEqual(await fs.readdir(tempRoot), []);
+  });
+
   test("a ChatGPT reply that fails reports what to check and changes nothing", async (t) => {
     t.mock.method(
       CodexAppServer,

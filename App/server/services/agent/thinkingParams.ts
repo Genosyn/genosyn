@@ -19,7 +19,9 @@ import { modelThinkingProfile, type EffortModel } from "../modelEffort.js";
  *   | Older Claude (thinking budget)   | Low … Max    | `thinking: { type: "enabled", budget_tokens }` |
  *   | Custom endpoint, levels turned on| Off … High   | `reasoning_effort`                              |
  *
- * The Codex app-server takes `effort` and `summary` on `turn/start`.
+ * A ChatGPT sign-in's turn is an OpenAI one, on ChatGPT's Codex backend. The
+ * Codex app-server, which runs a subscription on an access token, takes
+ * `effort` and `summary` on `turn/start` (`codexThinking`).
  *
  * Every level that thinks also asks for the thinking to come back readable —
  * a reasoning summary on OpenAI and Codex, `display: "summarized"` on Claude,
@@ -91,11 +93,13 @@ export function thinkingFor(
   const level = effort ?? null;
   const profile = modelThinkingProfile(model);
   switch (profile.wire) {
-    case "openai": {
+    case "openai":
+    case "codex": {
       // Asked for nothing, a model whose default level is known is sent that
       // level: the API's own default has moved between releases (GPT-5.1
       // reasons at `none` unless asked), and the picker promises the level it
-      // shows as the model's default.
+      // shows as the model's default. A ChatGPT sign-in's model is sent the
+      // level Codex's own catalogue gives it, as Codex did.
       const sent = level ?? profile.nativeDefault;
       return {
         options: {

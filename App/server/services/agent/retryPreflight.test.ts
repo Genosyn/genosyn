@@ -59,7 +59,7 @@ async function preflight(names: string[]) {
   });
 }
 
-test("work recorded with OpenCode's native coding retries on Genosyn's own coding tools", async () => {
+test("work recorded with an earlier runtime's native coding retries on Genosyn's own coding tools", async () => {
   const tool = (name: string) => ({
     name,
     description: name,

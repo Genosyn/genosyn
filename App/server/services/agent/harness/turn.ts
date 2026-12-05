@@ -6,6 +6,7 @@ import { modelThinkingProfile } from "../../modelEffort.js";
 import { modelAvailabilityKey, recordKeyFailure, recordKeySuccess } from "../../modelAvailability.js";
 import { adoptServedModel } from "../../servedModels.js";
 import { contextUsage } from "../contextUsage.js";
+import type { ChatgptSession } from "../chatgptSession.js";
 import { CUSTOM_MODEL_OUTPUT_LIMIT, resolveTurnModel, type TurnModel } from "../modelConfig.js";
 import { markModelUnavailable } from "../modelOutage.js";
 import { serveModelProxy, type UpstreamOutcome } from "../modelProxy.js";
@@ -13,6 +14,7 @@ import { ModelTurnWatch } from "../modelStream.js";
 import { thinkingFor, type ThinkingRequest } from "../thinkingParams.js";
 import { toolResultCap } from "../toolResultBudget.js";
 import { registryResultNotice, type ToolRegistry } from "../tools/toolRegistry.js";
+import { withSubscriptionModelLock } from "../../subscriptionModelLock.js";
 import type { AgentMessage, AgentTool, StreamCallbacks, ToolResult } from "../types.js";
 import { anthropicMessages } from "./anthropicMessages.js";
 import { chatCompletions } from "./chatCompletions.js";
@@ -81,6 +83,12 @@ export type HarnessTurnParams = {
    * `false`, so checking the model neither takes a turn nor counts as work.
    */
   keySession?: boolean;
+  /**
+   * A ChatGPT sign-in being tested before it is saved: the turn runs on it in
+   * place of the one a subscription AI Model holds, and needs no lock on the
+   * model, since nothing else uses it.
+   */
+  chatgpt?: ChatgptSession;
 };
 
 export type HarnessTurnResult = { finalText: string; steps: number; stopReason: string };
@@ -146,8 +154,29 @@ export function availabilityReporter(model: AIModel): (outcome: UpstreamOutcome)
 /** Run one employee turn. The shared runtime boundary (`runtime.ts`). */
 export async function runHarnessTurn(params: HarnessTurnParams): Promise<HarnessTurnResult> {
   if (params.signal?.aborted) return { finalText: "", steps: 0, stopReason: "aborted" };
+  if (params.model.authMode !== "subscription" || params.chatgpt) return runTurn(params);
+  // A ChatGPT sign-in's refresh token rotates each time it is used, so the
+  // turns on one take turns, and each reads the sign-in once it holds the
+  // model (`subscriptionModelLock.ts`).
+  try {
+    return await withSubscriptionModelLock(
+      params.model.id,
+      params.signal,
+      () => runTurn(params),
+      (state) => params.callbacks?.onRuntimeWait?.({ cause: "model_lock", state }),
+    );
+  } catch (error) {
+    if (params.signal?.aborted) return { finalText: "", steps: 0, stopReason: "aborted" };
+    throw error;
+  }
+}
+
+async function runTurn(params: HarnessTurnParams): Promise<HarnessTurnResult> {
   const thinking = turnThinking(params);
-  const model = await resolveTurnModel(params.model, { keySession: params.keySession });
+  const model = await resolveTurnModel(params.model, {
+    keySession: params.keySession,
+    chatgpt: params.chatgpt,
+  });
   if (model.keys?.isSession && model.keys.size > 1) {
     params.callbacks?.onApiKeySession?.({ preview: model.keys.key.preview, keys: model.keys.size });
   }
@@ -195,6 +224,11 @@ export async function runHarnessTurn(params: HarnessTurnParams): Promise<Harness
   }
 }
 
+/** An OpenAI reasoning model, on an API key or a ChatGPT sign-in, gets its reasoning back encrypted. */
+function keepsReasoning(wire: ReturnType<typeof modelThinkingProfile>["wire"]): boolean {
+  return wire === "openai" || wire === "codex";
+}
+
 function adapterFor(provider: TurnModel["provider"]): ModelAdapter {
   if (provider === "anthropic") return anthropicMessages;
   if (provider === "openai") return openaiResponses;
@@ -229,7 +263,7 @@ async function runSteps(
     tools,
     maxOutputTokens: outputLimit(model, thinking),
     thinking: thinking.options,
-    keepReasoning: model.provider === "openai" && modelThinkingProfile(params.model).wire === "openai",
+    keepReasoning: model.provider === "openai" && keepsReasoning(modelThinkingProfile(params.model).wire),
     signal: params.signal,
     dispatcher,
   };

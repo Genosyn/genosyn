@@ -1,6 +1,6 @@
 /**
  * The most characters of one tool result a turn sends the AI Model, in the
- * harness and through the Codex subscription adapter: about 15% of a known
+ * harness and through the Codex access-token adapter: about 15% of a known
  * context window (four characters a token), between 8,000 and 60,000.
  */
 export const TOOL_RESULT_CAP_DEFAULT = 60_000;

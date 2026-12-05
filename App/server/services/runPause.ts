@@ -45,7 +45,7 @@ import { HOLD_MARGIN_MS, holdRoutineQueue } from "./routineQueueHold.js";
  * that says the model came back rather than that Genosyn restarted.
  *
  * A Run paused with `pauseReason: "runtime"` was paused by Genosyn 1.308.1,
- * after the system ended the separate OpenCode process that ran its turn. It
+ * after the system ended the separate agent process that then ran its turn. It
  * resumes the way a restart's pause does. Turns now run in Genosyn's own
  * process (`services/agent/harness/`), so nothing pauses for that any more.
  *

@@ -29,9 +29,11 @@ import type { ModelCheckOutcome } from "./modelAvailability.js";
  *   - A **custom endpoint**: its model list, as the queue always asked it. Only
  *     a refused or broken connection or a 5xx means it is down; a slow answer
  *     means a busy server, which is up.
- *   - A **ChatGPT sign-in**: the same tiny isolated Codex turn the connection
- *     test runs, under the per-model lock. While a chat or Run holds the sign-in
- *     the check does not queue behind it — that turn's own outcome answers.
+ *   - A **subscription**: the same tiny test turn the connection test runs —
+ *     in the harness for a ChatGPT sign-in, on the official Codex app-server
+ *     for an access token — under the per-model lock. While a chat or Run holds
+ *     the model the check does not queue behind it: that turn's own outcome
+ *     answers.
  *
  * Nothing a check learns is logged or stored but the classification, which
  * holds no key and no response body.
@@ -267,9 +269,15 @@ export function subscriptionCheckFailure(error: unknown): ModelCheckOutcome {
       : { kind: "unknown", reason: "the ChatGPT runtime stopped before the check finished" };
   }
   // A turn that finished badly — a refused sign-in, a workspace without
-  // access, no reply — is the service answering. A runtime that would not
-  // start is this host's problem and says nothing either way.
-  return record?.name === "ModelSetupError" || record?.name === "CodexAppServerError"
+  // access, no reply — is the service answering: a test that failed its way,
+  // ChatGPT's own error status in the harness, or an access-token model's Codex
+  // error. Anything else — no sign-in to read, a runtime that would not start —
+  // is this host's problem and says nothing either way.
+  const fromService =
+    record !== null &&
+    typeof record.status === "number" &&
+    Object.prototype.hasOwnProperty.call(record, "providerDetail");
+  return record?.name === "ModelSetupError" || record?.name === "CodexAppServerError" || fromService
     ? available
     : { kind: "unknown", reason: "the check could not run" };
 }

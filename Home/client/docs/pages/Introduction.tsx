@@ -51,9 +51,10 @@ export function Introduction() {
       <P>
         Everything is plain markdown stored on the database row. You can read it, diff it, copy it,
         share it — there is no opaque &ldquo;agent configuration&rdquo; in another system. The
-        scheduler is <Code>node-cron</Code>, which runs API-key and custom models in Genosyn&apos;s
-        own harness, inside the App&apos;s server process, or starts the official Codex app-server
-        for ChatGPT subscription access. Genosyn supplies the
+        scheduler is <Code>node-cron</Code>, which runs every AI Model in Genosyn&apos;s own
+        harness, inside the App&apos;s server process — ChatGPT subscription access included —
+        or starts the official Codex app-server for a Business or Enterprise access token.
+        Genosyn supplies the
         employee&apos;s company context and granted tools and keeps the work record.
       </P>
 

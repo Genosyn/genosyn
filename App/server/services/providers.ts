@@ -1,10 +1,12 @@
 import type { AIModel, Provider } from "../db/entities/AIModel.js";
 
 /**
- * Per-provider facts for the model backends an employee can run. API-key and
- * custom-endpoint models are called directly in-process. OpenAI additionally
- * supports the official Codex app-server subscription runtime on trusted
- * self-hosted installs; this narrow integration is not a return to arbitrary
+ * Per-provider facts for the model backends an employee can run. Every model
+ * is called directly, in-process, by Genosyn's harness. OpenAI additionally
+ * takes a ChatGPT subscription on trusted self-hosted installs: signed in
+ * through the official Codex app-server and run on ChatGPT's Codex backend —
+ * or, on a Business or Enterprise access token, run through the Codex
+ * app-server itself. This narrow integration is not a return to arbitrary
  * provider CLI harnesses.
  *
  *   - anthropic → Anthropic Messages API (Claude), API key

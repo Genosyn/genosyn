@@ -6,8 +6,9 @@ import type { CodingToolContext } from "./codingShared.js";
 
 /**
  * Genosyn's coding tools — a shell, file reads and edits, and search — offered
- * through the turn's registry to both runtimes: Genosyn's harness for API-key
- * and custom AI Models, the official Codex app-server for subscription models.
+ * through the turn's registry to both runtimes: Genosyn's harness for every AI
+ * Model, and the official Codex app-server for a subscription on a Business or
+ * Enterprise access token.
  */
 
 export type { CodingToolContext } from "./codingShared.js";

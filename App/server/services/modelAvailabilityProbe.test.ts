@@ -7,6 +7,7 @@ import { AIModel } from "../db/entities/AIModel.js";
 import { encryptSecret } from "../lib/secret.js";
 import { closeTestDb, initTestDb, resetTestDb } from "../test/dbHarness.js";
 import { CodexAppServerError } from "./agent/codexAppServer.js";
+import { modelRequestError } from "./agent/harness/requestError.js";
 import { ModelSetupError } from "./modelCatalog.js";
 import {
   checkModel,
@@ -278,6 +279,26 @@ describe("a ChatGPT sign-in's check", () => {
         new ModelSetupError("ChatGPT completed the connection test without a reply."),
       ),
       { kind: "available" },
+    );
+  });
+
+  test("in the harness, ChatGPT's own refusal is the service answering; a missing sign-in says nothing", () => {
+    // What a ChatGPT sign-in's test turn throws: the backend's own status.
+    const expired = modelRequestError(
+      401,
+      JSON.stringify({ error: { type: "chatgpt_sign_in_expired", message: "Sign in again." } }),
+    );
+    assert.deepEqual(subscriptionCheckFailure(expired), { kind: "available" });
+    assert.deepEqual(subscriptionCheckFailure(modelRequestError(403, "{}")), { kind: "available" });
+    // A plan's usage limit is the plan, unavailable until it lifts.
+    const limited = subscriptionCheckFailure(
+      modelRequestError(429, JSON.stringify({ error: { type: "usage_limit_reached", resets_at: 1 } })),
+    );
+    assert.equal(limited.kind === "unavailable" && limited.unavailability.cause, "rate_limited");
+    // Nothing to sign in with is this host's problem, not the service's.
+    assert.deepEqual(
+      subscriptionCheckFailure(new Error("No ChatGPT sign-in is connected.")),
+      { kind: "unknown", reason: "the check could not run" },
     );
   });
 

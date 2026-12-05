@@ -78,8 +78,8 @@ import { emitResourceChange } from "../services/resourceEvents.js";
  * exact duplicates (same service, model, endpoint and keys) into it. A model
  * is a direct connection to a model API — Anthropic (Claude), OpenAI (GPT), or
  * a custom OpenAI-compatible endpoint — and OpenAI can also use a ChatGPT
- * subscription through the pinned official Codex app-server on trusted
- * self-hosted installs. Every credential remains encrypted in `configJson`
+ * subscription on trusted self-hosted installs, signed in through the pinned
+ * official Codex app-server. Every credential remains encrypted in `configJson`
  * and only previews ever leave the server. `/:id/keys` adds, removes and
  * orders the API keys an API-key model spreads its sessions across
  * (`services/modelApiKeySetup.ts`);
@@ -1117,7 +1117,7 @@ companyModelsRouter.put(
     const m = ctx.m;
     if (m.authMode === "subscription") {
       return res.status(400).json({
-        error: "OpenAI Codex manages context for subscription models.",
+        error: "A subscription AI Model's context window is ChatGPT's own; there is none to set.",
       });
     }
     const { contextWindow } = req.body as z.infer<typeof contextWindowSchema>;

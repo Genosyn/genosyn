@@ -161,9 +161,9 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
         ];
   }
   if (category === "timeout") {
-    if (model.authMode === "subscription") {
+    if (runsOnCodexAppServer(model)) {
       return [
-        "• The Codex app-server manages retries for subscription-auth turns.",
+        "• The Codex app-server manages retries for access-token turns.",
         "• Confirm the model service is healthy and not overloaded.",
         "• Retry once the service is responding normally.",
       ];
@@ -215,9 +215,15 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
         ];
   }
   if (category === "context") {
+    if (runsOnCodexAppServer(model)) {
+      return [
+        "• Codex manages an access-token model’s context budget; there is no manual window setting.",
+        "• Reduce unusually large Soul, Skill, attachment, or tool output content, or switch models.",
+      ];
+    }
     if (model.authMode === "subscription") {
       return [
-        "• Codex manages the subscription model’s context budget; there is no manual window setting.",
+        "• Genosyn compacts a ChatGPT model’s turn before its context window fills; there is no manual window setting.",
         "• Reduce unusually large Soul, Skill, attachment, or tool output content, or switch models.",
       ];
     }
@@ -227,9 +233,9 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
     ];
   }
   if (category === "provider") {
-    if (model.authMode === "subscription") {
+    if (runsOnCodexAppServer(model)) {
       return [
-        "• The Codex app-server manages retries for subscription-auth turns.",
+        "• The Codex app-server manages retries for access-token turns.",
         "• Retry later after checking OpenAI’s service status or the Genosyn server logs.",
         "• If the failure persists, switch the employee to another AI Model.",
       ];
@@ -245,6 +251,21 @@ function guidance(category: ErrorCategory, model: AIModel): string[] {
     "• Read the provider detail above for the rejected field or unsupported feature.",
     "• Confirm the model id and connection settings, then retry.",
   ];
+}
+
+/**
+ * A subscription AI Model on a Business or Enterprise access token, whose
+ * turns the official Codex app-server runs; a ChatGPT sign-in runs in the
+ * harness like any other model (see `runsOnCodex` in `runEmployee.ts`).
+ */
+function runsOnCodexAppServer(model: AIModel): boolean {
+  if (model.authMode !== "subscription") return false;
+  try {
+    const cfg = JSON.parse(model.configJson || "{}") as Record<string, unknown>;
+    return typeof cfg.codexAccessTokenEncrypted === "string" && cfg.codexAccessTokenEncrypted.trim() !== "";
+  } catch {
+    return false;
+  }
 }
 
 /**

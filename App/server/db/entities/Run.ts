@@ -322,7 +322,8 @@ export class Run {
    * Why it was last paused: Genosyn restarting (`restart`, `upgrade`), its
    * AI Model being unavailable (`outage` — `services/modelAvailability.ts`),
    * waiting on a person (`person`), or — set only by Genosyn 1.308.1 — the
-   * system ending the separate OpenCode process that ran its turn (`runtime`).
+   * system ending the separate agent process that then ran its turn
+   * (`runtime`); turns run in Genosyn's own process now.
    * Null for a Run never paused, and for one
    * paused before the reason was recorded, which was always a restart. None is
    * a Standdown: nobody decided the work should stop.

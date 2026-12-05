@@ -421,7 +421,7 @@ export function filterCodingToolsForExecutionMode(
   executionMode = config.agent.codingTools.executionMode,
 ): AgentTool[] {
   if (executionMode !== "host") return [];
-  // Harness and Codex subscription turns both run these tools. Host execution
+  // Harness and Codex access-token turns both run these tools. Host execution
   // is deliberately unsandboxed.
   return tools;
 }

@@ -159,3 +159,30 @@ describe("Codex turn fields for ChatGPT sign-ins", () => {
     );
   });
 });
+
+describe("a ChatGPT sign-in's turn in the harness", () => {
+  const subscription = {
+    provider: "openai" as const,
+    model: "gpt-5.6-sol",
+    authMode: "subscription" as const,
+  };
+
+  test("a level is the Responses API's reasoning effort with a summary, as on an API key", () => {
+    for (const level of ["low", "medium", "high", "xhigh", "max", "ultra"] as const) {
+      assert.deepEqual(thinkingFor(subscription, level), {
+        options: { reasoningEffort: level, reasoningSummary: "auto" },
+      });
+    }
+  });
+
+  test("asked for nothing, the model's own default level from Codex's catalogue is sent", () => {
+    assert.deepEqual(thinkingFor(subscription, null), { options: { reasoningEffort: "low" } });
+    assert.deepEqual(thinkingFor({ ...subscription, model: "gpt-5.4" }, null, { summaries: true }), {
+      options: { reasoningEffort: "medium", reasoningSummary: "auto" },
+    });
+    // A model Genosyn knows nothing about is left entirely to ChatGPT.
+    assert.deepEqual(thinkingFor({ ...subscription, model: "unknown-model" }, null, { summaries: true }), {
+      options: {},
+    });
+  });
+});

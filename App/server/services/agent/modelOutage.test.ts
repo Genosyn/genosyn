@@ -149,6 +149,57 @@ describe("HTTP answers", () => {
   });
 });
 
+describe("a ChatGPT plan's limits", () => {
+  const chatgpt = (type: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ error: { type, message: "The usage limit has been reached", ...extra } });
+
+  test("a usage limit is unavailable until it lifts, beyond doubt", () => {
+    const now = Date.parse("2026-12-05T12:00:00Z");
+    const limited = classifyModelResponse({
+      status: 429,
+      body: chatgpt("usage_limit_reached", { plan_type: "plus", resets_at: now / 1000 + 5_400 }),
+      now,
+    });
+    assert.equal(limited?.cause, "rate_limited");
+    assert.equal(limited?.definite, true);
+    assert.equal(limited?.retryAfterMs, 5_400_000);
+    assert.match(limited!.detail, /^The AI Model reached its usage limit \(HTTP 429, usage_limit_reached\); it asked to wait/);
+    // A workspace member's or owner's limit, counted in seconds.
+    assert.equal(
+      classifyModelResponse({
+        status: 429,
+        body: chatgpt("workspace_member_usage_limit_reached", { resets_in_seconds: 600 }),
+      })?.retryAfterMs,
+      600_000,
+    );
+    // A retry-after header wins over the body.
+    assert.equal(
+      classifyModelResponse({
+        status: 429,
+        body: chatgpt("usage_limit_reached", { resets_at: now / 1000 + 5_400 }),
+        headers: new Headers({ "retry-after": "30" }),
+        now,
+      })?.retryAfterMs,
+      30_000,
+    );
+  });
+
+  test("a plan without Codex, or a workspace out of credits, is no outage: waiting does not fix it", () => {
+    for (const type of ["usage_not_included", "workspace_owner_credits_depleted", "quota_exceeded"]) {
+      assert.equal(classifyModelResponse({ status: 429, body: chatgpt(type) }), null, type);
+    }
+  });
+
+  test("the harness's request error keeps the plan's limit apart from a blip", () => {
+    const limited = classifyModelError(
+      modelRequestError(429, chatgpt("usage_limit_reached", { resets_at: 1 })),
+    );
+    assert.equal(limited?.cause, "rate_limited");
+    assert.equal(limited?.definite, true);
+    assert.equal(classifyModelError(modelRequestError(429, chatgpt("usage_not_included"))), null);
+  });
+});
+
 /** An error shaped like Node's fetch failing, its code in the cause. */
 function fetchFailed(code: string, extra: Record<string, unknown> = {}): Error {
   return Object.assign(new TypeError("fetch failed"), {

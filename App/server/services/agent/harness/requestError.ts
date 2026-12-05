@@ -76,8 +76,16 @@ export function isRetryable(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const record = error as { name?: unknown; status?: unknown; providerDetail?: unknown };
   if (record.name === "AbortError") return false;
-  if (typeof record.status === "number")
+  if (typeof record.status === "number") {
+    // A ChatGPT plan's usage limit lifts hours away, and a plan without Codex
+    // or out of credits never does: waiting out a retry changes neither.
+    if (
+      record.status === 429 &&
+      /usage_limit_reached|usage_not_included|credits_depleted/i.test(String(record.providerDetail ?? ""))
+    )
+      return false;
     return [408, 409, 425, 429].includes(record.status) || record.status >= 500;
+  }
   if ("providerDetail" in record)
     return /overloaded|api_error|server_error|internal|timeout|temporarily/i.test(
       String(record.providerDetail ?? ""),

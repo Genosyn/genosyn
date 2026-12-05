@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SELF_HOSTED_RESPONSE_WAIT_MS, type TurnModel } from "./modelConfig.js";
+import { ChatgptSignInError, type ChatgptAuthorization } from "./chatgptSession.js";
 import {
   classifyKeyRefusal,
   surfacedRefusal,
@@ -185,6 +186,27 @@ export function withoutThinking(
 }
 
 /**
+ * A Responses API request as ChatGPT's Codex backend takes it: nothing stored
+ * and always streamed, with no reply ceiling (it refuses `max_output_tokens`),
+ * the reasoning handed back encrypted so the next request can carry it, and a
+ * prompt-cache key that keeps one turn's requests on the same cache.
+ */
+export function forChatgptBackend(
+  request: Record<string, unknown>,
+  cacheKey: string,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...request, store: false, stream: true };
+  delete next.max_output_tokens;
+  const include = Array.isArray(next.include)
+    ? next.include.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  if (!include.includes("reasoning.encrypted_content")) include.push("reasoning.encrypted_content");
+  next.include = include;
+  if (typeof next.prompt_cache_key !== "string") next.prompt_cache_key = cacheKey;
+  return next;
+}
+
+/**
  * Whether a provider's error is about the thinking parameters: a 400 or 422
  * that names them. An older or self-hosted model refuses a reasoning effort
  * it does not take, a Claude model refuses a thinking mode it does not have,
@@ -340,6 +362,12 @@ function forwardedHeaders(headers: Headers): Record<string, string> {
  * A Claude request that would end on an assistant message is sent ending on
  * the user's turn instead (see `endOnUserTurn`).
  *
+ * A subscription AI Model's requests go to ChatGPT's Codex backend on its
+ * ChatGPT sign-in (`model.chatgpt`, `chatgptSession.ts`): each carries the
+ * session's access token and account, refreshed when it is about to expire,
+ * and one the backend refuses is refreshed once and sent again. The request is
+ * reshaped the way that backend takes it (see `forChatgptBackend`).
+ *
  * Every answer from the AI Model's service is classified as it passes
  * (`modelOutage.ts`) and reported through `onUpstream`: the model answered, it
  * answered about this request or this key, or it is **unavailable** — no
@@ -388,6 +416,9 @@ export async function serveModelProxy(
   const expected = Buffer.from(token);
   const controllers = new Set<AbortController>();
   const holdOutages = options.holdOutages === true && model.provider === "custom";
+  const chatgpt = model.chatgpt;
+  // One turn is one ChatGPT session: its requests share an id and a prompt cache.
+  const chatgptSessionId = chatgpt ? randomUUID() : null;
   // The harness sends one model request at a time, and a held request is
   // retried as a new one, so the outage is tracked across requests.
   let outageSince: number | null = null;
@@ -486,6 +517,12 @@ export async function serveModelProxy(
         return;
       }
       const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (chatgpt && chatgptSessionId) {
+        headers.Accept = "text/event-stream";
+        headers.originator = "genosyn";
+        headers.session_id = chatgptSessionId;
+        headers["User-Agent"] = `genosyn/${process.env.APP_VERSION || "dev"}`;
+      }
       if (model.provider === "anthropic") {
         headers["anthropic-version"] =
           typeof req.headers["anthropic-version"] === "string"
@@ -495,19 +532,28 @@ export async function serveModelProxy(
           headers["anthropic-beta"] = req.headers["anthropic-beta"];
       }
       watched = options.modelWatch?.begin();
+      // The ChatGPT sign-in's token and account the next request goes out with.
+      let signedIn: ChatgptAuthorization | null = null;
       const withKey = (apiKey: string): Record<string, string> =>
         model.provider === "anthropic"
           ? { ...headers, "x-api-key": apiKey }
           : apiKey
-            ? { ...headers, Authorization: `Bearer ${apiKey}` }
+            ? {
+                ...headers,
+                Authorization: `Bearer ${apiKey}`,
+                ...(signedIn?.accountId ? { "ChatGPT-Account-Id": signedIn.accountId } : {}),
+              }
             : headers;
       const userTurn = model.provider === "anthropic" ? endOnUserTurn(request) : null;
-      const shaped = userTurn ?? request;
+      const shaped =
+        chatgpt && chatgptSessionId
+          ? forChatgptBackend(userTurn ?? request, chatgptSessionId)
+          : (userTurn ?? request);
       // Once the AI Model refused the turn's thinking parameters, the rest of
       // the session goes without them.
       const unthought = thinkingRefused ? withoutThinking(model.provider, shaped) : null;
       const sent =
-        userTurn || unthought ? Buffer.from(JSON.stringify(unthought ?? shaped)) : body;
+        userTurn || unthought || chatgpt ? Buffer.from(JSON.stringify(unthought ?? shaped)) : body;
       let outgoing = servedId ? withModel(sent, servedId) : sent;
       const post = (apiKey: string) => {
         const init = {
@@ -549,6 +595,27 @@ export async function serveModelProxy(
         outgoing = Buffer.from(JSON.stringify(stripped));
         options.onThinkingRefused?.({ status: response.status });
         return post(apiKey);
+      };
+      // A ChatGPT sign-in's request goes out on the session's current token.
+      // One the backend refuses is refreshed once and the request sent again;
+      // a sign-in OpenAI will no longer refresh answers as a refused key would.
+      const sendSignedIn = async (): Promise<Response> => {
+        const session = chatgpt!;
+        try {
+          signedIn = await session.authorize();
+          const response = await send(signedIn.accessToken);
+          if (response.status !== 401) return response;
+          await response.body?.cancel().catch(() => {});
+          if (!(await session.renew(signedIn.accessToken))) throw new ChatgptSignInError();
+          signedIn = await session.authorize();
+          return await send(signedIn.accessToken);
+        } catch (error) {
+          if (!(error instanceof ChatgptSignInError)) throw error;
+          return new Response(
+            JSON.stringify({ error: { type: "chatgpt_sign_in_expired", message: error.message } }),
+            { status: 401, headers: { "Content-Type": "application/json" } },
+          );
+        }
       };
       let response: Response | null;
       if (model.keys) {
@@ -604,7 +671,9 @@ export async function serveModelProxy(
                 options.onOutage?.({ state: "waiting", waitedMs: 0 });
               },
             })
-          : await send();
+          : chatgpt
+            ? await sendSignedIn()
+            : await send();
         if (!response) {
           // Held for minutes while its model list failed too: down, beyond doubt.
           report({
@@ -648,7 +717,13 @@ export async function serveModelProxy(
         watched?.end({ answered: false });
         res
           .writeHead(response.status, responseHeaders)
-          .end(model.apiKey.length >= 8 ? text.split(model.apiKey).join("[redacted]") : text);
+          .end(
+            chatgpt
+              ? chatgpt.redact(text)
+              : model.apiKey.length >= 8
+                ? text.split(model.apiKey).join("[redacted]")
+                : text,
+          );
         return;
       }
       // A streamed answer is only an answer once it ends cleanly: Anthropic

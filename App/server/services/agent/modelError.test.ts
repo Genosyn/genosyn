@@ -91,12 +91,23 @@ describe("formatModelError classification", () => {
       /did not respond in time/,
     );
 
-    const subscription = formatModelError(model("openai", { authMode: "subscription" }), {
+    // A ChatGPT sign-in runs in the harness, which retries it; an access
+    // token runs on the Codex app-server, which does.
+    const signedIn = formatModelError(model("openai", { authMode: "subscription" }), {
       statusCode: 504,
       message: "gateway",
     });
-    assert.match(subscription, /Codex app-server manages retries/);
-    assert.doesNotMatch(subscription, /Genosyn retries unanswered model requests/);
+    assert.match(signedIn, /Genosyn retries the AI Model/);
+    assert.doesNotMatch(signedIn, /Codex app-server/);
+    const accessToken = formatModelError(
+      model("openai", {
+        authMode: "subscription",
+        configJson: JSON.stringify({ codexAccessTokenEncrypted: "sealed" }),
+      }),
+      { statusCode: 504, message: "gateway" },
+    );
+    assert.match(accessToken, /Codex app-server manages retries/);
+    assert.doesNotMatch(accessToken, /Genosyn retries the AI Model/);
   });
 
   test("uses the retry timeout classification for nested causes and permanent responses", () => {
@@ -124,21 +135,30 @@ describe("formatModelError classification", () => {
     assert.match(out, /Set the model’s context window accurately/);
   });
 
-  test("does not offer unavailable context controls or Genosyn retries for subscriptions", () => {
-    const subscription = model("openai", { authMode: "subscription" });
-    const context = formatModelError(subscription, {
+  test("does not offer a context window setting for subscriptions, and names who retries", () => {
+    const signedIn = model("openai", { authMode: "subscription" });
+    const context = formatModelError(signedIn, {
       status: 400,
       message: "Maximum context length exceeded",
     });
-    assert.match(context, /Codex manages the subscription model’s context budget/);
+    assert.match(context, /Genosyn compacts a ChatGPT model’s turn before its context window fills/);
     assert.doesNotMatch(context, /Set the model’s context window/);
+    const provider = formatModelError(signedIn, { status: 503, message: "service unavailable" });
+    assert.match(provider, /Genosyn retries transient model-service failures/);
+    assert.doesNotMatch(provider, /Codex app-server/);
 
-    const provider = formatModelError(subscription, {
-      status: 503,
-      message: "service unavailable",
+    const accessToken = model("openai", {
+      authMode: "subscription",
+      configJson: JSON.stringify({ codexAccessTokenEncrypted: "sealed" }),
     });
-    assert.match(provider, /Codex app-server manages retries/);
-    assert.doesNotMatch(provider, /Genosyn retries transient failures/);
+    assert.match(
+      formatModelError(accessToken, { status: 400, message: "Maximum context length exceeded" }),
+      /Codex manages an access-token model’s context budget/,
+    );
+    assert.match(
+      formatModelError(accessToken, { status: 503, message: "service unavailable" }),
+      /Codex app-server manages retries/,
+    );
   });
 
   test("finds a network code through a bounded cause chain", () => {

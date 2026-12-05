@@ -998,7 +998,8 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         response from starting duplicate work. Once that work has fully ended, a fresh click creates
         a new Run. Home&apos;s <Strong>Retry</Strong> keeps the failure alert and opens the original
         Run while its cleanup is still in progress. The runner runs Genosyn&apos;s own harness (or
-        the official Codex app-server for subscription models) with the employee&apos;s context
+        the official Codex app-server for a subscription&apos;s access token) with the
+        employee&apos;s context
         and stores the agent
         transcript — the model&apos;s messages and tool trace, not captured CLI stdout — on{" "}
         <Code>Run.logContent</Code>. It records what each tool <Strong>returned</Strong>, not only
@@ -1499,8 +1500,8 @@ This is read-only triage. Do not edit files, create branches, commit, push, or c
         <DocLink to="/docs/standdowns">Standdown</DocLink> when work needs to stop.
       </P>
       <P>
-        For API-key and custom AI Models, Genosyn&apos;s harness retries a temporary model-request
-        failure up to five times; the Codex app-server manages subscription retries. These attempts
+        Genosyn&apos;s harness retries a temporary model-request failure up to five times; the
+        Codex app-server manages an access-token model&apos;s retries. These attempts
         remain inside the current Run. If
         the runtime cannot complete the request, the same Run ends
         <Strong> Error</Strong> — unless its AI Model is unavailable, when it{" "}

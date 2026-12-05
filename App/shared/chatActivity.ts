@@ -486,8 +486,8 @@ const v = (active: string, done: string): Verb => ({ active, done });
 /** Tools a person meets often, worded by hand. Everything else is derived. */
 const SPECIAL: Record<string, Special> = {
   // Coding tools. bash, glob and grep are Genosyn's own (`tools/coding*.ts`);
-  // the rest of this group were OpenCode's, which no turn runs any more, kept
-  // so steps recorded with them still read as they did.
+  // the rest of this group came from the agent runtime turns used before
+  // Genosyn's harness, kept so steps recorded with them still read as they did.
   bash: {
     family: "command",
     verb: v("Running", "Ran"),

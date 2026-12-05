@@ -39,6 +39,7 @@ import { residentOnlyRegistry, type ToolRegistry } from "./tools/toolRegistry.js
 import { preparingPulse } from "./modelStream.js";
 import type { RunDeadlineNotice } from "../runDeadlineNotice.js";
 import { runCodexSubscriptionTurn } from "./codexRuntime.js";
+import { subscriptionCredentialKind } from "../codexSubscription.js";
 import { CompanyAgentCapacityError, withCompanyAgentCapacity } from "../companyAgentCapacity.js";
 import { issueDelegatedMcpToken, resolveMcpToken, revokeMcpToken } from "../mcpTokens.js";
 import { selfReviewToolScope } from "../proactive/reviewPolicy.js";
@@ -57,8 +58,9 @@ import { decisionStackStateOf, getDecisionStackState } from "../decisionStackSet
  * and the routine runner call.
  *
  * This is the whole runtime job:
- *   1. choose Genosyn's harness, or the official OpenAI Codex subscription
- *      runtime, from the employee's AIModel credentials;
+ *   1. choose Genosyn's harness — every AI Model, ChatGPT sign-ins included —
+ *      or, for a Business or Enterprise access token alone, the official
+ *      OpenAI Codex app-server (`runsOnCodex`);
  *   2. assemble the tool list (coding + genosyn + browser + user MCP servers);
  *   3. let the selected runtime run its loop and forward activity to `callbacks`;
  *   4. tear the bridged MCP connections down.
@@ -268,7 +270,17 @@ function modelFailure(
   };
 }
 
-/** A subscription turn answered: its model is available (harness turns report per request). */
+/**
+ * Whether this AI Model's turns run on the official Codex app-server rather
+ * than the harness: a subscription model connected with a Business or
+ * Enterprise access token, which Codex turns into an agent identity only it
+ * can use. A ChatGPT sign-in runs in the harness (`agent/chatgptSession.ts`).
+ */
+export function runsOnCodex(model: AIModel): boolean {
+  return model.authMode === "subscription" && subscriptionCredentialKind(model) === "accessToken";
+}
+
+/** A Codex turn answered: its model is available (harness turns report per request). */
 function subscriptionAnswered(model: AIModel, result: { finalText: string; steps: number }): void {
   if (result.steps <= 0 && !result.finalText.trim()) return;
   try {
@@ -315,7 +327,7 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
   const delegationBudget = params.delegationBudget ?? { remaining: MAX_DELEGATIONS_PER_TURN };
   const allowPrivileged = params.allowPrivilegedToolSources ?? true;
   const diagnostics = createRuntimeDiagnostics({
-    runtime: params.model.authMode === "subscription" ? "codex_subscription" : "harness",
+    runtime: runsOnCodex(params.model) ? "codex_subscription" : "harness",
     contextWindow: params.model.contextWindow,
     maxSteps: params.maxSteps,
     bashTimeoutMs: params.bashTimeoutMs,
@@ -387,7 +399,7 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
   // long before the AI Model has been asked anything.
   params.callbacks?.onModelPulse?.(preparingPulse("Connecting its tools", params.model.model));
 
-  if (params.model.authMode === "subscription") {
+  if (runsOnCodex(params.model)) {
     return runSubscriptionEmployeeAgent(params, localTools, deferredLocalTools, diagnostics);
   }
 
@@ -486,8 +498,8 @@ async function runEmployeeTurn(params: EmployeeAgentParams): Promise<EmployeeAge
  * Keep this separate from the full employee runtime instead of adding a
  * boolean that can be forgotten at a call site: a restricted turn has no cwd,
  * MCP token, tool environment, repo materialization, or discovery catalogue to
- * accidentally widen later. Both the harness and the official OpenAI
- * subscription runtime receive the same tiny registry.
+ * accidentally widen later. Both the harness and the official Codex runtime
+ * receive the same tiny registry.
  */
 export async function runRestrictedEmployeeAgent(
   params: RestrictedEmployeeAgentParams,
@@ -508,7 +520,7 @@ async function runRestrictedEmployeeTurn(
 ): Promise<EmployeeAgentResult> {
   const registry = residentOnlyRegistry(params.tools);
   try {
-    if (params.model.authMode === "subscription") {
+    if (runsOnCodex(params.model)) {
       const result = await runCodexSubscriptionTurn({
         model: params.model,
         effort: params.effort,

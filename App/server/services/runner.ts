@@ -138,7 +138,7 @@ export { RUN_LOG_MAX_BYTES } from "./runLog.js";
  *  1. Load the employee, company, active model, and skill list.
  *  2. Compose a system prompt (Soul + Memory + Skills + tools briefing) and the
  *     routine instruction, all pulled from the DB.
- *  3. Run Genosyn's harness (or official Codex for subscription access),
+ *  3. Run Genosyn's harness (or official Codex for a subscription's access token),
  *     supplying the authorized Genosyn, browser, and company MCP tools and the
  *     selected coding mode, while buffering the transcript into the Run's
  *     `logContent`.
@@ -1490,7 +1490,7 @@ async function prepareRoutineRun(
       // and the reason is the same each time: each runtime turn has its own
       // session and returns final text rather than a resumable conversation.
       // A fresh brief carries the Check evidence across that boundary for both
-      // the harness and the Codex subscription runtime.
+      // the harness and the Codex access-token runtime.
       if (saved.status === "completed") {
         diagnostics.phase("checks");
         const checkPhase = await runCheckPhase({

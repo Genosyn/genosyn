@@ -22,9 +22,10 @@ import {
 } from "./workRecoveryScope.js";
 
 /**
- * Recorded by attempts that ran on OpenCode with its native coding tools.
- * Genosyn's own coding tools took their place, so a retry of such work needs
- * them: it is met when the turn's registry offers `bash`.
+ * Recorded by attempts from before Genosyn's harness, whose external agent
+ * runtime brought coding tools of its own. Genosyn's own coding tools took
+ * their place, so a retry of such work needs them: it is met when the turn's
+ * registry offers `bash`.
  */
 export const NATIVE_CODING_CAPABILITY = "$native_coding";
 const NON_WORK_TOOLS = new Set([

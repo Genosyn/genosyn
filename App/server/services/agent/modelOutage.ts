@@ -198,10 +198,36 @@ function saysOutOfCredit(hints: BodyHints): boolean {
   return (
     type.includes("insufficient_quota") ||
     type.includes("billing") ||
+    // A ChatGPT plan without Codex, or a workspace out of credits.
+    type.includes("usage_not_included") ||
+    type.includes("credits_depleted") ||
+    type.includes("quota_exceeded") ||
     /\bquota\b/.test(hints.message) ||
     hints.message.includes("credit balance") ||
     hints.message.includes("billing")
   );
+}
+
+/**
+ * A ChatGPT plan's usage limit (`usage_limit_reached`, or a workspace owner's
+ * or member's): the subscription's own rate limit, which lifts at `resets_at`.
+ */
+function saysUsageLimit(hints: BodyHints): boolean {
+  return /usage_limit_reached$/.test((hints.type ?? "").toLowerCase());
+}
+
+/** How long until the `resets_at` (seconds since the epoch) a ChatGPT usage-limit body names. */
+function usageLimitResetMs(body: string | null | undefined, now: number): number | null {
+  if (!body) return null;
+  try {
+    const error = asRecord(asRecord(JSON.parse(body))?.error);
+    const resetsAt = finiteNumber(error?.resets_at);
+    if (resetsAt !== null) return Math.max(0, resetsAt * 1000 - now);
+    const resetsIn = finiteNumber(error?.resets_in_seconds);
+    return resetsIn !== null ? Math.max(0, resetsIn * 1000) : null;
+  } catch {
+    return null;
+  }
 }
 
 function saysOverloaded(hints: BodyHints): boolean {
@@ -233,6 +259,15 @@ export function classifyModelResponse(args: {
   const code = hints.type;
   if (status === 429) {
     if (saysOutOfCredit(hints)) return null;
+    if (saysUsageLimit(hints)) {
+      return modelUnavailability("rate_limited", {
+        status,
+        code,
+        retryAfterMs: retryAfterMs ?? usageLimitResetMs(args.body, args.now ?? Date.now()),
+        definite: true,
+        what: "reached its usage limit",
+      });
+    }
     return modelUnavailability("rate_limited", { status, code, retryAfterMs });
   }
   if (status === 529 || (status >= 500 && saysOverloaded(hints))) {
@@ -477,7 +512,7 @@ export function classifyModelError(error: unknown): ModelUnavailability | null {
     // The runtime's message names the status, and its provider detail the
     // error type and words — enough for the markers.
     const type =
-      /\b(overloaded_error|insufficient_quota|billing_error|server_error|api_error)\b/i.exec(words)?.[1] ??
+      /\b(overloaded_error|insufficient_quota|billing_error|server_error|api_error|\w*usage_limit_reached|usage_not_included|\w*credits_depleted)\b/i.exec(words)?.[1] ??
       null;
     return classifyModelResponse({
       status,

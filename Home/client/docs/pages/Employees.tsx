@@ -251,11 +251,12 @@ export function Employees() {
         tree.
       </P>
       <P>
-        Model credentials stay encrypted in the database. OpenAI subscription models use the
-        official Codex app-server with a locked temporary <Code>CODEX_HOME</Code> for a login or
-        Run. Managed ChatGPT sessions are materialized there; access tokens enter only the child
-        process environment. Genosyn removes temporary authentication state afterward. Subscription
-        auth works in host or disabled mode on a single App process.
+        Model credentials stay encrypted in the database. A ChatGPT sign-in runs in Genosyn&apos;s
+        harness and keeps its session in memory for a turn. The official Codex app-server, used for
+        a ChatGPT sign-in itself and for access-token Runs, gets a locked temporary{" "}
+        <Code>CODEX_HOME</Code>: managed ChatGPT sessions are materialized there, and access tokens
+        enter only the child process environment. Genosyn removes temporary authentication state
+        afterward. Subscription auth works in host or disabled mode on a single App process.
       </P>
 
       <H2 id="surfaces">Surfaces inside the app</H2>

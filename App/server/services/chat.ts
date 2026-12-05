@@ -82,8 +82,8 @@ import {
  * Chat seam.
  *
  * The product surface is: a human sits at a keyboard and types at an AI
- * employee. We run Genosyn's harness (or official Codex for subscription
- * access), seeding it with the employee's Soul + skills + recent conversation
+ * employee. We run Genosyn's harness (or official Codex for a subscription's
+ * access token), seeding it with the employee's Soul + skills + recent conversation
  * turns + the latest message — all pulled from the DB — and hand it the same
  * tools a routine run gets (coding, genosyn, browser, company MCP servers).
  *

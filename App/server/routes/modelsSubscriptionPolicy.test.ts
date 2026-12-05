@@ -1,5 +1,6 @@
 import { agentRuntime } from "../services/agent/runtime.js";
 import { fakeCodexVerification } from "../test/modelVerification.js";
+import { startFakeChatgpt, type FakeChatgpt } from "../test/chatgptBackend.js";
 import { persistTestSession } from "../test/userSession.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -76,9 +77,11 @@ let baseUrl: string;
 let user: User;
 let company: Company;
 let employee: AIEmployee;
+let chatgpt: FakeChatgpt;
 
 before(async () => {
   await initTestDb();
+  chatgpt = await startFakeChatgpt();
   const app = express();
   app.use(express.json());
   app.use(async (req, _res, next) => {
@@ -106,6 +109,7 @@ after(async () => {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
+  await chatgpt.close();
   await closeTestDb();
 });
 
@@ -330,7 +334,7 @@ describe("verified subscription model edits", () => {
     assert.equal(saved.configJson, replacement);
   });
 
-  test("managed-session refresh is preserved when a verified model edit is saved", async (t) => {
+  test("a ChatGPT sign-in's model edit is tested in the harness, and a refresh on the way is kept", async (t) => {
     const previous = await connectedModel();
     const auth = {
       auth_mode: "chatgpt",
@@ -340,21 +344,20 @@ describe("verified subscription model edits", () => {
       codexAuthEncrypted: encryptSecret(JSON.stringify(auth)),
     });
     await AppDataSource.getRepository(AIModel).save(previous);
-    t.mock.method(CodexAppServer, "start", async (options: CodexStartOptions) => {
-      const authFile = path.join(options.env.CODEX_HOME!, "auth.json");
-      assert.equal((await fs.stat(authFile)).mode & 0o777, 0o600);
-      assert.deepEqual(JSON.parse(await fs.readFile(authFile, "utf8")), auth);
-      await fs.writeFile(
-        authFile,
-        JSON.stringify({
-          ...auth,
-          tokens: { ...auth.tokens, refresh_token: "fresh-refresh", access_token: "fresh-access" },
-        }),
-      );
-      return fakeCodexVerification(options.cwd);
+    t.mock.method(CodexAppServer, "start", async () => {
+      throw new Error("a ChatGPT sign-in's edit is tested in the harness, not on Codex");
     });
+    // ChatGPT refuses the stored token once, so the test turn refreshes it.
+    chatgpt.requests.length = 0;
+    chatgpt.refreshes.length = 0;
+    chatgpt.expireNext();
+    chatgpt.nextTokens = { access_token: "fresh-access", refresh_token: "fresh-refresh" };
     const response = await edit(previous.id, "gpt-explicit");
     assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(chatgpt.refreshes.length, 1);
+    assert.equal(chatgpt.refreshes[0].refresh_token, "old-refresh");
+    assert.ok(chatgpt.requests.length >= 2);
+    assert.ok(chatgpt.requests.every((request) => request.body.model === "gpt-explicit"));
     const saved = await AppDataSource.getRepository(AIModel).findOneByOrFail({ id: previous.id });
     assert.equal(saved.model, "gpt-explicit");
     const refreshed = JSON.parse(decryptSecret(JSON.parse(saved.configJson).codexAuthEncrypted));
