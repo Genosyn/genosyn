@@ -6,7 +6,7 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { after, afterEach, before, beforeEach, describe, test } from "node:test";
+import { after, afterEach, before, beforeEach, describe, test, type TestContext } from "node:test";
 import type archiver from "archiver";
 import * as archiverRuntime from "archiver";
 import { config } from "../../config.js";
@@ -37,6 +37,7 @@ import {
   runBackup,
   setFreeSpaceForTests,
   setSnapshotBusyLimitForTests,
+  setWriteStallLimitForTests,
   sweepOrphanedStagingArtifacts,
   writeCentralDirectoryInSteps,
 } from "./backups.js";
@@ -275,6 +276,54 @@ describe("the room a backup leaves free", () => {
     }
 
     assert.deepEqual(await listBackupDir(), [], "the stopped backup left files behind");
+  });
+
+  test("stopped before its archive's file is open, still leaves nothing behind", async (t) => {
+    getEffectiveInstanceSecrets();
+    const restore = stopWhenSnapshotLands();
+    // The open runs once everything already queued has: after the run has
+    // failed, or while it waits on it.
+    const file = putOffArchiveOpen(t, (open) => setImmediate(open));
+    try {
+      await assert.rejects(
+        withSqliteDriver(() => runBackup("manual")),
+        /This server is down to 1\.0 KB free/,
+      );
+    } finally {
+      restore();
+    }
+    await file.settled();
+
+    assert.deepEqual(await listBackupDir(), [], "the stopped backup left its .part behind");
+  });
+
+  test("a disk that never opens the archive's file can't hold a stopped backup for good", async (t) => {
+    getEffectiveInstanceSecrets();
+    const restore = stopWhenSnapshotLands();
+    // A stuck disk, back only long after the run should have given up on it.
+    let diskBack = false;
+    let comeBack: NodeJS.Timeout | undefined;
+    const file = putOffArchiveOpen(t, (open) => {
+      comeBack = setTimeout(() => {
+        diskBack = true;
+        open();
+      }, 10_000);
+    });
+    setWriteStallLimitForTests(50);
+    try {
+      await assert.rejects(
+        withSqliteDriver(() => runBackup("manual")),
+        /This server is down to 1\.0 KB free/,
+      );
+    } finally {
+      setWriteStallLimitForTests(null);
+      restore();
+    }
+
+    assert.equal(diskBack, false, "the stopped backup waited on a stuck disk");
+    clearTimeout(comeBack);
+    file.openNow();
+    await file.settled();
   });
 });
 
@@ -773,6 +822,82 @@ function patchSnapshot(onSnapshot: (dest: string) => void | Promise<void>): () =
   return () => {
     if (hadOwn) handle.backup = original;
     else delete (handle as Partial<Handle>).backup;
+  };
+}
+
+/**
+ * Have the disk fill while the database is copied, so the backup has been
+ * stopped for low space by the time its archive starts. Returns a function
+ * that puts the snapshot back; `setFreeSpaceForTests()` restores the disk.
+ */
+function stopWhenSnapshotLands(): () => void {
+  let low = false;
+  let sawLow = () => {};
+  const lowSeen = new Promise<void>((resolve) => {
+    sawLow = resolve;
+  });
+  setFreeSpaceForTests({
+    checkMs: 5,
+    read: async () => {
+      if (!low) return 1024 ** 4;
+      sawLow();
+      return 1024;
+    },
+  });
+  return patchSnapshot(async () => {
+    low = true;
+    await lowSeen;
+    // The guard records the stop a moment after it reads the free space.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  });
+}
+
+/**
+ * Put off the open that creates an archive's `.part`: libuv's thread pool runs
+ * it, and a busy server gets to it late. Once the archive asks for its file,
+ * `schedule` is handed the open and decides when it runs.
+ */
+function putOffArchiveOpen(
+  t: TestContext,
+  schedule: (open: () => void) => void,
+): {
+  /** Run the open now, or as soon as the archive asks for it. */
+  openNow(): void;
+  /** Resolves once the open has run, or at once if the archive never asked for it. */
+  settled(): Promise<void>;
+} {
+  const realOpen = fsSync.open as unknown as (...args: unknown[]) => void;
+  let open: (() => void) | null = null;
+  let now = false;
+  let markOpened = () => {};
+  const opened = new Promise<void>((resolve) => {
+    markOpened = resolve;
+  });
+  t.mock.method(fsSync, "open", (...args: unknown[]) => {
+    if (!String(args[0]).endsWith(".zip.part")) return realOpen(...args);
+    const done = args.pop() as (...result: unknown[]) => void;
+    let started = false;
+    open = () => {
+      if (started) return;
+      started = true;
+      realOpen(...args, (...result: unknown[]) => {
+        done(...result);
+        markOpened();
+      });
+    };
+    if (now) open();
+    else schedule(open);
+  });
+  return {
+    openNow() {
+      now = true;
+      open?.();
+    },
+    async settled() {
+      // A file stream asks for its file a tick after it is made.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (open) await opened;
+    },
   };
 }
 

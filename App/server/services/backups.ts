@@ -1260,7 +1260,8 @@ function assertCompleteSnapshot(dest: string, pages: number, handle: SqliteBacku
  * whole archive until the end, and a process killed part-way can't strand it.
  *
  * Writing stops, failing the run, when the disk is down to the room `space`
- * leaves free.
+ * leaves free. A failure is reported only once the `.part` is closed, so the
+ * caller finds it there to remove (see {@link closeThen}).
  */
 function writeZip(
   outPath: string,
@@ -1284,8 +1285,7 @@ function writeZip(
       settled = true;
       stopWatching();
       files.close();
-      output.destroy();
-      reject(err);
+      closeThen(output, writeStallLimitMs, () => reject(err));
     };
 
     // A read stuck on a hung disk or mount never errors: the run would hold
@@ -1353,6 +1353,33 @@ function writeZip(
     };
     appendAll().catch(fail);
   });
+}
+
+/**
+ * Destroy `stream` and call `done` once it has closed. A file stream's open
+ * runs on libuv's thread pool, which a busy server gets to late, and destroying
+ * the stream lets an open still under way finish — creating the file — before
+ * it closes. A backup that failed in that window used to say so at once, look
+ * for its `.part` to remove it, find nothing yet, and leave it behind. A close
+ * that never comes is a stuck disk, which must not hold the backup for good, so
+ * `done` runs after `limitMs` regardless.
+ */
+function closeThen(stream: fs.WriteStream, limitMs: number, done: () => void): void {
+  if (stream.closed) {
+    done();
+    return;
+  }
+  const closed = () => {
+    clearTimeout(giveUp);
+    done();
+  };
+  const giveUp = setTimeout(() => {
+    stream.off("close", closed);
+    done();
+  }, limitMs);
+  giveUp.unref?.();
+  stream.once("close", closed);
+  stream.destroy();
 }
 
 /**
